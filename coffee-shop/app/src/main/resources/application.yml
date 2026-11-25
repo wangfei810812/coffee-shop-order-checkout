@@ -42,6 +42,9 @@ coffee:
   owner-username: ${COFFEE_OWNER_USER:owner}
   owner-password-verifier: ${COFFEE_OWNER_VERIFIER:pbkdf2_sha256$120000$jDPCSasu5EhKmufv+M82xg==$Z6PJ76s9UoBnMz4kdvsPiIoD1kOuMdSMKXDRw2dQrgU=}
   profile: default
+  sql:
+    # Dialect-specific sequence allocation; both avoid the forbidden MAX+1 pattern.
+    next-order-number: "SELECT nextval('order_number_seq')"
 
 logging:
   level:

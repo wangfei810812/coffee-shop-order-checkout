@@ -19,3 +19,5 @@ spring:
 
 coffee:
   profile: local
+  sql:
+    next-order-number: "SELECT NEXT VALUE FOR order_number_seq"
