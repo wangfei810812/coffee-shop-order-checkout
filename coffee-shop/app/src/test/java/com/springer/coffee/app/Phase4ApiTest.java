@@ -1,0 +1,216 @@
+package com.springer.coffee.app;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Phase 4 verification: all six endpoints through real HTTP dispatch with error mapping. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("local")
+class Phase4ApiTest {
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper mapper;
+
+    private static final String CREATE_BODY =
+            "{\"customerName\":\"Alex\",\"items\":["
+                    + "{\"itemId\":\"cappuccino\",\"quantity\":2},"
+                    + "{\"itemId\":\"croissant\",\"quantity\":1}]}";
+    private static final String BASIC =
+            "Basic " + Base64.getEncoder().encodeToString(
+                    "owner:demo-pass-2026".getBytes(StandardCharsets.UTF_8));
+
+    @BeforeEach
+    void reset() {
+        jdbc.update("DELETE FROM idempotency_record");
+        jdbc.update("DELETE FROM order_line");
+        jdbc.update("DELETE FROM orders");
+        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+                + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
+    }
+
+    @Test
+    void menuReturnsSegmentedItemsAndActiveOffers() throws Exception {
+        mvc.perform(get("/api/v1/menu"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currency").value("USD"))
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.categories.length()").value(2))
+                .andExpect(jsonPath("$.comboOffers.length()").value(1))
+                .andExpect(jsonPath("$.comboOffers[0].bundlePriceMinor").value(700));
+    }
+
+    @Test
+    void createReturns201WithExactPricingAndCorrelationHeader() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-create-001")
+                        .header("X-Request-Id", "corr-test-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(CREATE_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("X-Request-Id", "corr-test-001"))
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.subtotalMinor").value(1250))
+                .andExpect(jsonPath("$.discountMinor").value(100))
+                .andExpect(jsonPath("$.totalMinor").value(1150))
+                .andExpect(jsonPath("$.paidAt").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void createWithoutIdempotencyKeyIs400() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+    }
+
+    @Test
+    void invalidItemIs422WithStableCode() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-invalid-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"latte\",\"quantity\":1}]}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_ITEM"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+    }
+
+    @Test
+    void fullHappyPathThroughHttp() throws Exception {
+        String id = createOrder("api-happy-001");
+
+        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "api-pay-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"APPROVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("APPROVED"))
+                .andExpect(jsonPath("$.order.status").value("PAID"))
+                .andExpect(jsonPath("$.order.paidAt").isNotEmpty());
+
+        mvc.perform(get("/api/v1/orders/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"));
+
+        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderNumber").isNotEmpty())
+                .andExpect(jsonPath("$.paidAt").isNotEmpty())
+                .andExpect(jsonPath("$.totalMinor").value(1150));
+
+        mvc.perform(get("/api/v1/owner/orders").header("Authorization", BASIC))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orders.length()").value(1));
+    }
+
+    @Test
+    void unpaidReceiptIs409() throws Exception {
+        String id = createOrder("api-receipt-001");
+        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_PAID"));
+    }
+
+    @Test
+    void missingOrderIs404() throws Exception {
+        mvc.perform(get("/api/v1/orders/00000000-0000-0000-0000-000000000000"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void ownerEndpointRequiresAuthWithChallengeHeader() throws Exception {
+        mvc.perform(get("/api/v1/owner/orders"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().exists("WWW-Authenticate"))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        mvc.perform(get("/api/v1/owner/orders").header("Authorization",
+                        "Basic " + Base64.getEncoder().encodeToString(
+                                "owner:wrong".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void customerCannotUseOwnerQueryParameterTrick() throws Exception {
+        mvc.perform(get("/api/v1/owner/orders?status=PENDING_PAYMENT")
+                        .header("Authorization", BASIC))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void declinedPaymentKeepsOrderPending() throws Exception {
+        String id = createOrder("api-decline-001");
+        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "api-decline-pay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"outcome\":\"DECLINE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("DECLINED"))
+                .andExpect(jsonPath("$.order.status").value("PENDING_PAYMENT"));
+        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void duplicateCreateReplaysSameBody() throws Exception {
+        MvcResult first = mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-dup-001")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated()).andReturn();
+        MvcResult second = mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-dup-001")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated()).andReturn();
+        assertThat(second.getResponse().getContentAsString())
+                .isEqualTo(first.getResponse().getContentAsString());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void sameKeyDifferentPayloadIs409() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-conflict-001")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "api-conflict-001")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cookie\",\"quantity\":1}]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    private String createOrder(String key) throws Exception {
+        MvcResult result = mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated()).andReturn();
+        JsonNode node = mapper.readTree(result.getResponse().getContentAsString());
+        return node.get("id").asText();
+    }
+}

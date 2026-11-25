@@ -1,0 +1,68 @@
+package com.springer.coffee.app.web;
+
+import com.springer.coffee.owner.service.OwnerAuthenticator;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+/**
+ * HTTP Basic authentication restricted to /api/v1/owner/**.
+ *
+ * <p>Security notes: the scheme is demo-only and must be protected by TLS in any real
+ * deployment. Credentials are never logged. A constant-time verifier is used for both
+ * username and password.
+ */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+public class OwnerBasicAuthFilter extends OncePerRequestFilter {
+
+    private final OwnerAuthenticator authenticator;
+
+    public OwnerBasicAuthFilter(OwnerAuthenticator authenticator) {
+        this.authenticator = authenticator;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !request.getRequestURI().startsWith("/api/v1/owner/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                    FilterChain chain) throws ServletException, IOException {
+        String header = request.getHeader("Authorization");
+        boolean authenticated = false;
+        if (header != null && header.startsWith("Basic ")) {
+            try {
+                String decoded = new String(Base64.getDecoder().decode(header.substring(6)),
+                        StandardCharsets.UTF_8);
+                int colon = decoded.indexOf(':');
+                if (colon > 0) {
+                    authenticated = authenticator.matches(
+                            decoded.substring(0, colon), decoded.substring(colon + 1));
+                }
+            } catch (IllegalArgumentException ignored) {
+                authenticated = false;
+            }
+        }
+        if (!authenticated) {
+            response.setHeader("WWW-Authenticate", "Basic realm=\"coffee-owner\"");
+            response.setStatus(401);
+            response.setContentType("application/json");
+            // Never echo the submitted credentials or the Authorization header.
+            response.getWriter().write(
+                    "{\"code\":\"UNAUTHORIZED\",\"message\":\"Owner authentication required.\"}");
+            return;
+        }
+        chain.doFilter(request, response);
+    }
+}
