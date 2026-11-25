@@ -1,0 +1,26 @@
+# Build output
+target/
+**/target/
+*.class
+
+# Maven
+.mvn/timing.properties
+
+# Temp / scratch
+extract_docx.py
+*.tmp
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# WorkBuddy project data (keep folder, exclude from commits)
+.workbuddy/
+
+# Docker compose local overrides
+docker-compose.override.yml
+
+# OS
+Thumbs.db
+.DS_Store
