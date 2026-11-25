@@ -1,0 +1,21 @@
+# Local verification profile: H2 in PostgreSQL compatibility mode.
+# Purpose: allow reproducible single-command startup and full test execution on
+# machines without Docker. Business behaviour is identical; the production target
+# remains PostgreSQL (see ADR-002/007). Do not use this profile in a real deployment.
+spring:
+  datasource:
+    url: jdbc:h2:mem:coffee;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  h2:
+    console:
+      enabled: false
+
+coffee:
+  profile: local
