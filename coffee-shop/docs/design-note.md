@@ -1,0 +1,173 @@
+# Design note — Order & Checkout API slice
+
+This note explains the decisions behind the implementation. Every decision is stated as
+**context → options → choice → cost → validation**, which is also the format used in the
+live discussion. Source-of-truth contracts are in `../../phase0/`.
+
+## 1. Scope and priorities
+
+The assignment is deliberately narrow. The goal was not feature breadth but a slice that is
+correct, persistent, API-compatible, tested and reproducible from one command.
+
+```mermaid
+flowchart LR
+    C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
+    D --> P[Persistence<br/>explicit SQL + tx]
+    P --> A[HTTP adapters<br/>6 endpoints]
+    A --> V[Verification<br/>68 tests + live smoke]
+```
+
+Each phase was committed separately with its own verification evidence
+(`git log --oneline`: `b45c518` → `b27f0c3` → `a37c086` → `5b196e5` → `fe2d36a` → `b195fd1`).
+
+## 2. Module boundaries (ADR-005)
+
+```mermaid
+graph TD
+    APP[app<br/>HTTP + wiring + Flyway] --> CAT[catalog<br/>items/offers/inventory]
+    APP --> ORD[orders<br/>aggregate/pricing/idempotency]
+    APP --> PAY[payment<br/>state machine/mock gateway]
+    APP --> OWN[owner<br/>auth/paid queue]
+    ORD --> CAT
+    PAY --> ORD
+    PAY --> CAT
+    ORD --> CMN[common<br/>Money/errors/canonicalizer]
+    CAT --> CMN
+    PAY --> CMN
+    OWN --> CMN
+```
+
+**Why a modular monolith:** the atomic stock decrement and PAID transition share one database
+transaction. Splitting into services would require a saga/outbox and turn a single commit into
+eventual consistency — disproportionate for a single shop and a time-boxed assignment.
+
+**Cost:** deployment coupling and the need for discipline to prevent cross-module table writes.
+**Enforcement:** Maven module dependencies are strictly downward; only `app` depends on web
+frameworks; domain modules contain no Spring/JDBC imports in main code except repository classes.
+
+## 3. Payment state machine (ADR-001, ADR-003)
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING_PAYMENT: create (201)
+    PENDING_PAYMENT --> PAID: APPROVE [stock ok] / atomic tx
+    PENDING_PAYMENT --> PENDING_PAYMENT: DECLINE / no side effect
+    PAID --> PAID: any key, any outcome / no-op replay
+    PAID --> [*]
+```
+
+**PAID is absorbing.** A late DECLINE returns `APPROVED` and does not regress the order.
+This is verified by `PaymentStateMachineTest` and by HTTP oracle O06.
+
+**Where stock is deducted:** only inside the APPROVE transaction. Creation performs an
+*advisory* check for fast failure but writes no inventory. This keeps DECLINE non-destructive
+(spec rule 4) without introducing a reservation state. Cost: in a real asynchronous provider
+there is a window where money is captured but local stock is insufficient; the migration path
+to reservation or reconciliation is recorded in ADR-006.
+
+## 4. Atomic approval (ADR-002)
+
+The APPROVE transaction executes in this fixed order:
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as PaymentService
+    participant O as orders table
+    participant I as menu_item table
+    participant E as idempotency_record
+    C->>P: POST /payments/mock (APPROVE)
+    P->>E: PAY key replay check (outside tx)
+    P->>O: SELECT ... FOR UPDATE (order)
+    P->>I: SELECT ... FOR UPDATE (items, sorted id)
+    P->>I: UPDATE ... WHERE stock >= qty
+    P->>O: UPDATE status=PAID, paid_at, version+1 WHERE version=expected
+    P->>E: INSERT success command (same tx)
+    P-->>C: 200 APPROVED
+```
+
+Guards, in order of strength:
+1. State machine decision (pure function).
+2. Row locks on order and inventory (fixed order prevents deadlock).
+3. Conditional `UPDATE ... WHERE stock >= qty` with affected-row check.
+4. `CHECK (available_stock >= 0)` in the database as the last line of defence.
+
+Isolation: `READ_COMMITTED` plus row locks is sufficient because all writes go through the
+locked path. `SERIALIZABLE` would be simpler to reason about but unnecessarily expensive for a
+single shop. Verified on H2 and prepared for PostgreSQL via Testcontainers.
+
+## 5. Idempotency (ADR-003)
+
+Two namespaces, two layers:
+
+| Layer | Mechanism | Protects against |
+|---|---|---|
+| Key replay | `UNIQUE(scope, key)` + SHA-256 of canonical payload | identical retries and key reuse with different bodies |
+| State guard | `status == PAID → no-op` | retries with a **different** key after PAID |
+
+`scope` is `CREATE` or `PAY`, so a client can reuse one business tracking id across the two
+operations without false conflicts. The payload hash is semantic, not byte-level: object keys
+are sorted, strings NFC-normalized, cart lines sorted by `(itemId, quantity)`, and non-integral
+numbers are rejected. This is why O03 replays correctly even with a differently ordered body.
+
+The original response JSON is stored with the record and returned verbatim, so `id`,
+`orderNumber` and `createdAt` never drift between the first call and a replay.
+
+**Cost:** an extra system table and a canonicalization algorithm that must be tested. TTL is
+intentionally absent for the assignment (UNKNOWN U-01); a production service would bind it to
+the client retry window.
+
+## 6. Price snapshot (ADR-004)
+
+`order_line` stores `name_snapshot` and `unit_price_minor`; the order stores currency and the
+three totals. Reads never join live catalogue prices. Oracle O01 changes the catalogue price
+after creation and confirms the old order still returns 1150. This is a feature (auditability),
+not a bug — documented as such in the API guide.
+
+Pricing is a pure function: `subtotal = Σ(unit × qty)`, `discount = Σ min(qtyA,qtyB) ×
+(priceA + priceB − bundle)`, `total = subtotal − discount`, all in `long` minor units with
+`Math.*Exact` overflow detection. Overlapping offers are rejected explicitly (phase0 U-04)
+rather than double-discounting a unit.
+
+## 7. Fail-fast startup and observability
+
+The reference feedback highlighted a demo that failed to start due to missing configuration.
+Two mechanisms address this:
+
+1. `AppStartupProperties` validates currency, owner username and PBKDF2 verifier shape at
+   context startup with precise messages.
+2. `StartupGuard` verifies seed counts, owner verifier format, absence of plaintext passwords
+   and sequence baseline, aborting startup on any mismatch.
+
+`X-Request-Id` (or a generated UUID) is written to MDC, echoed in the response header, and
+stored in `idempotency_record.request_id`. It is deliberately distinct from the business
+`Idempotency-Key`; being able to explain that distinction is part of the engineering signal.
+No credentials or payment secrets are logged.
+
+## 8. Error mapping
+
+Business failures never become 500: validation → 400, semantic item errors → 422, not found →
+404, state/stock/key conflicts → 409, owner auth → 401 with `WWW-Authenticate`. Codes are stable
+strings registered in `phase0/01-contract-matrix.md`, implemented as
+`common.error.ApiErrorCode`, and asserted in the API tests.
+
+## 9. Test strategy
+
+| Layer | What it proves | Example |
+|---|---|---|
+| Pure unit | business rules without infrastructure | `PricingEngineTest`, `PaymentStateMachineTest` |
+| Canonicalization | semantic idempotency equality | `PayloadCanonicalizerTest` |
+| Service + DB | transaction, rollback, version, stock | `Phase3PersistenceTest` |
+| HTTP (MockMvc) | status codes, error shapes, auth | `Phase4ApiTest` |
+| Real HTTP + DB | end-to-end oracles O01–O11 | `Phase5OracleE2ETest` |
+| Real PostgreSQL | production dialect path | `PostgresIntegrationTest` (skipped without Docker) |
+
+Race tests use `CountDownLatch`, never `Thread.sleep`, so they are deterministic.
+
+## 10. Known limitations
+
+- Basic auth is demo-only; TLS is required in any real deployment.
+- No real payment gateway, webhook, refund, tax, BOM, multi-store or UI (explicit scope exclusions).
+- PostgreSQL runtime path not executed locally because the host blocks Docker's `wsl.exe`;
+  the H2 PostgreSQL-compatibility profile is the verified fallback.
+- Isolation tuning under sustained load and multi-instance clock skew are not tested.

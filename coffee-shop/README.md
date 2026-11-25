@@ -71,17 +71,27 @@ configuration" class of problem.
 
 `owner` / `demo-pass-2026` — Basic auth on `/api/v1/owner/**` only. Never use in production.
 
+## Documentation
+
+- [Design note](docs/design-note.md) — decisions, trade-offs, diagrams, limitations
+- [API usage guide](docs/api-usage.md) — sample requests and the error-code register
+- [Demo guide](docs/demo-guide.md) — pre-flight, 5-minute script, deep-dive map
+- [Verification report](docs/verification-report.md) — commands, oracle register, test breakdown
+- [ADRs](../phase0/adr/) — phase-0 decision records
+- [Contract and oracle](../phase0/INDEX.md) — the specification that preceded code
+
 ## Verification status
 
 | Phase | Status | Evidence |
 |---|---|---|
 | 0 — contract & oracle | DONE | `../phase0/` (17 docs) |
-| 1 — reproducible skeleton | DONE | 8 passing smoke tests; `mvn clean test` green |
-| 2 — domain layer | PENDING | — |
-| 3 — persistence & tx | PENDING | — |
-| 4 — API layer | PENDING | — |
-| 5 — end-to-end oracle | PENDING | — |
-| 6 — docs & demo | PENDING | — |
+| 1 — reproducible skeleton | DONE | 8 smoke tests; fail-fast config; Flyway seed |
+| 2 — domain layer | DONE | 27 pure unit tests |
+| 3 — persistence & tx | DONE | 8 service/DB tests incl. last-item race |
+| 4 — API layer | DONE | 12 MockMvc tests; 6 endpoints |
+| 5 — end-to-end oracle | DONE | 12 real-HTTP oracle tests + live smoke |
+| 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
 | 7 — interview prep | PENDING | — |
 
-This file will be expanded in Phase 6 with the full API guide, design note links and limitations.
+`mvn clean verify`: **68 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
+requires a Docker daemon). See `docs/verification-report.md` for the full run record.
