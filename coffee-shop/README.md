@@ -77,6 +77,7 @@ configuration" class of problem.
 - [API usage guide](docs/api-usage.md) — sample requests and the error-code register
 - [Demo guide](docs/demo-guide.md) — pre-flight, 5-minute script, deep-dive map
 - [Verification report](docs/verification-report.md) — commands, oracle register, test breakdown
+- [Interview preparation](docs/interview-prep.md) — term cards, predicted questions, answer skeletons
 - [ADRs](../phase0/adr/) — phase-0 decision records
 - [Contract and oracle](../phase0/INDEX.md) — the specification that preceded code
 
@@ -91,7 +92,7 @@ configuration" class of problem.
 | 4 — API layer | DONE | 12 MockMvc tests; 6 endpoints |
 | 5 — end-to-end oracle | DONE | 12 real-HTTP oracle tests + live smoke |
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
-| 7 — interview prep | PENDING | — |
+| 7 — interview prep | DONE | English term cards, 8 predicted deep questions, rehearsal checklist |
 
 `mvn clean verify`: **68 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
 requires a Docker daemon). See `docs/verification-report.md` for the full run record.
