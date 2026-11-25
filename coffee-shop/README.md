@@ -29,11 +29,17 @@ Dependencies point downward only — no cycles. `common` is the shared kernel.
 
 ```bash
 cd coffee-shop
-mvn clean verify                      # compiles + runs all tests (H2 profile in tests)
-mvn -pl app -am spring-boot:run -Dspring-boot.run.profiles=local
+mvn clean verify                      # compiles + 68 tests (1 Testcontainers test skips without Docker)
+mvn -q -DskipTests install             # installs sibling modules into the local Maven repo
+java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 # service on http://localhost:8080
 curl -s http://localhost:8080/actuator/health
+BASE=http://localhost:8080 bash scripts/smoke.sh
 ```
+
+> Why the jar instead of `mvn spring-boot:run`: the executable main class lives in the `app`
+> module, and `spring-boot:run -pl app` cannot resolve sibling module jars unless `-am` is
+> used with the reactor. The packaged jar is the single reliable command.
 
 ## Quick start (production-shaped, Docker)
 
