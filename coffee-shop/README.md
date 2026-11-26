@@ -82,6 +82,26 @@ curl -s http://localhost:8080/actuator/health
 Requires a running Docker daemon (used for both the app image and Testcontainers tests).
 If Docker is unavailable on the machine, the `local` profile above is the supported fallback.
 
+### Troubleshooting: `Internal Server Error ... dockerDesktopLinuxEngine ... v1.46/containers/json`
+
+This means the Compose CLI reached Docker Desktop's Windows named pipe, but the **Linux engine
+is not running or is unhealthy** — it is not a Compose-file or API-version problem (API v1.46
+is normal for current Docker Desktop). On Windows the engine runs on WSL 2, so a blocked
+`wsl.exe` prevents it from starting.
+
+Check from PowerShell (not Git Bash):
+
+```powershell
+docker version      # the "Server" section must be present and show a version
+docker info         # must exit 0
+```
+
+- If `docker version` shows a server, re-run `docker compose up --build`.
+- If the server is missing/500 and WSL is blocked by host security policy, use the verified
+  `local` profile instead — no Docker required. State this limitation openly during review.
+- Do not try to "fix" it by editing `docker-compose.yml` or downgrading the API version;
+  neither affects the dead engine.
+
 ## Configuration (fail-fast)
 
 Startup aborts with a precise message when any of these are missing or malformed:
