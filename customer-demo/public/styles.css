@@ -253,6 +253,15 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .log-row.s5xx .status { color: var(--bad); }
 .status { font-weight: 800; font-variant-numeric: tabular-nums; }
 .log-row details { grid-column: 1 / -1; }
+.log-marker {
+  padding: 7px 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 7px;
+  background: #fff6ea;
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
 .log-row pre {
   margin: 6px 0 0;
   padding: 9px;

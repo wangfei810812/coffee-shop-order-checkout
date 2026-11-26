@@ -14,6 +14,7 @@
     </div>
     <div class="topbar-meta">
       <span id="backendStatus" class="status-dot status-unknown">API: checking…</span>
+      <span id="roundBadge" class="pill">Round 1</span>
       <span class="hint">All calls go through the local proxy at <code id="demoOrigin">this origin</code></span>
     </div>
   </header>
@@ -61,8 +62,9 @@
       <div class="button-row">
         <button id="createOrder" class="primary" type="button" disabled>Place order</button>
         <button id="replayCreate" class="ghost" type="button" disabled>Replay same key</button>
+        <button id="newRound" class="ghost" type="button">Start new round</button>
       </div>
-      <p class="hint">Same key + same payload replays the identical order. A different payload with the same key returns 409.</p>
+      <p id="replayHint" class="hint">Same key + same payload replays the identical order. A different payload with the same key returns 409.</p>
     </section>
 
     <section class="panel order-panel">
@@ -98,6 +100,7 @@
         </div>
 
         <div id="orderLines" class="order-lines"></div>
+        <p id="immutableNote" class="hint">Order lines are frozen at creation. To change quantities, clone them into the cart and place a new order.</p>
 
         <label class="field">
           Idempotency-Key for payment
@@ -108,6 +111,7 @@
           <button id="payApprove" class="primary" type="button" disabled>Pay · APPROVE</button>
           <button id="payDecline" class="ghost" type="button" disabled>Pay · DECLINE</button>
           <button id="refreshOrder" class="ghost" type="button" disabled>Refresh order</button>
+          <button id="cloneOrder" class="ghost" type="button" disabled>Clone into cart</button>
         </div>
         <p id="payResult" class="hint"></p>
       </div>

@@ -107,6 +107,27 @@ npm start
    `grep <requestId> logs/coffee-shop.log`. The same id appears in `http_request` and in the
    idempotency record.
 
+## Second round after modifying the order
+
+The backend has no order-edit endpoint: lines are frozen at creation and PAID is terminal. The
+demo therefore treats a "modified order" as a **new order**, and the UI makes that boundary
+explicit:
+
+1. Click **Clone into cart** on the order card (or **Start new round** if you want to keep the
+   current cart). Frozen lines are copied into the cart, the round badge increments, both
+   idempotency keys rotate, and a `Round N` divider is inserted into the API activity panel.
+2. Change the customer name or any quantity. The **Reuse key (expect 409)** button appears
+   because the current payload no longer matches the payload stored for the last CREATE key.
+3. Click it to demonstrate `IDEMPOTENCY_KEY_REUSED` — the server refuses to silently reuse a
+   key for a different body.
+4. Click **Place order** with the fresh key. A new order is created with its own frozen prices;
+   the previous order is still visible in the log with its own request ids.
+5. Pay and fetch the receipt for the new order. Compare the two rounds in the activity panel.
+
+Both idempotency-key inputs are editable and are read on every request, so you can also type a
+specific key to replay a known scenario. Order cards state that lines are frozen; after PAID they
+additionally state that the state is terminal.
+
 ## Command-line smoke check
 
 Runs the same happy path plus negative cases directly against the backend (not through the proxy):
@@ -120,11 +141,14 @@ COFFEE_API_BASE=http://localhost:18080 npm run smoke
 Expected final line:
 
 ```text
-CUSTOMER API SMOKE OK — N checks, 5 customer endpoints covered.
+CUSTOMER API SMOKE OK — N checks, 5 customer endpoints covered, 2 rounds.
 ```
 
-The script uses quantities `1 + 1`, so it can be repeated several times before stock runs low.
-It asserts pricing from the live menu rather than hard-coded values.
+The script uses quantities `1 + 1` in round 1 and `2 + 1` in round 2, so it can be repeated
+several times before stock runs low. Round 2 deliberately reuses the round-1 CREATE key with a
+changed payload to assert `IDEMPOTENCY_KEY_REUSED`, then creates a second order with a fresh key
+and verifies its pricing and receipt. It asserts pricing from the live menu rather than
+hard-coded values.
 
 ## Troubleshooting
 

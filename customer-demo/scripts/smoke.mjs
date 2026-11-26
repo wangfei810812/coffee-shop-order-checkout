@@ -179,7 +179,48 @@ async function main() {
   pass('receipt matches paid order and exposes line details',
     `${subtotal} - ${discount} = ${total}, 2 lines with nameSnapshot`);
 
-  console.log(`\nCUSTOMER API SMOKE OK — ${checks} checks, 5 customer endpoints covered.`);
+  // 10. Round 2: the customer modifies the order. Reusing the CREATE key with a
+  // different payload must fail; a fresh key creates a second, independently priced order.
+  const modifiedBody = {
+    customerName: 'Demo Customer',
+    items: [
+      { itemId: cappuccino.id, quantity: 2 },
+      { itemId: croissant.id, quantity },
+    ],
+  };
+  const reusedKey = await request('POST', '/api/v1/orders', { body: modifiedBody, key: createKey });
+  expectStatus(reusedKey, 409, 'POST create reusing key with modified payload');
+  assert.equal(reusedKey.data.code, 'IDEMPOTENCY_KEY_REUSED');
+  pass('modified payload cannot reuse the CREATE key');
+
+  const secondKey = `demo-create-r2-${SUFFIX}`;
+  const second = await request('POST', '/api/v1/orders', { body: modifiedBody, key: secondKey });
+  expectStatus(second, 201, 'POST /api/v1/orders (round 2)');
+  const secondOrder = second.data;
+  assert.notEqual(secondOrder.id, order.id, 'round 2 must create a different order');
+  const subtotal2 = cappuccino.priceMinor * 2 + croissant.priceMinor;
+  const discount2 = Math.min(2, quantity)
+    * Math.max(0, cappuccino.priceMinor + croissant.priceMinor - offer.bundlePriceMinor);
+  const total2 = subtotal2 - discount2;
+  assert.equal(secondOrder.subtotalMinor, subtotal2);
+  assert.equal(secondOrder.discountMinor, discount2);
+  assert.equal(secondOrder.totalMinor, total2);
+  pass('round 2 pricing after modification', `${subtotal2} - ${discount2} = ${total2}`);
+
+  const approved2 = await request('POST', `/api/v1/orders/${secondOrder.id}/payments/mock`, {
+    body: { outcome: 'APPROVE' },
+    key: `demo-approve-r2-${SUFFIX}`,
+  });
+  expectStatus(approved2, 200, 'POST payment APPROVE (round 2)');
+  assert.equal(approved2.data.order.status, 'PAID');
+
+  const receipt2 = await request('GET', `/api/v1/orders/${secondOrder.id}/receipt`);
+  expectStatus(receipt2, 200, 'GET receipt (round 2)');
+  assert.equal(receipt2.data.totalMinor, total2);
+  assert.equal(receipt2.data.lines.length, 2);
+  pass('round 2 happy path', `${secondOrder.orderNumber} · ${total2}`);
+
+  console.log(`\nCUSTOMER API SMOKE OK — ${checks} checks, 5 customer endpoints covered, 2 rounds.`);
 }
 
 main().catch((error) => {

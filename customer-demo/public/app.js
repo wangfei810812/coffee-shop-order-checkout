@@ -8,6 +8,8 @@ const state = {
   receipt: null,
   createKey: newKey('demo-create'),
   payKey: newKey('demo-pay'),
+  lastCreatePayload: null,
+  round: 1,
   logs: [],
 };
 
@@ -46,6 +48,24 @@ function lineName(line) {
   return line?.nameSnapshot ?? line?.name ?? line?.itemId ?? 'unknown item';
 }
 
+// Order payloads are compared by canonical shape so the replay button can tell
+// "same key + same body" from "same key + modified body" before the request is sent.
+function payloadSignature(payload) {
+  return JSON.stringify({
+    customerName: payload.customerName,
+    items: [...payload.items]
+      .map((item) => [item.itemId, item.quantity])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  });
+}
+
+function currentPayload() {
+  return {
+    customerName: $('customerName').value.trim(),
+    items: [...state.cart].map(([itemId, quantity]) => ({ itemId, quantity })),
+  };
+}
+
 function menuItem(id) {
   return state.menu?.items.find((item) => item.id === id);
 }
@@ -80,6 +100,12 @@ function addLog(entry) {
   renderLog();
 }
 
+// A visible divider keeps round 1 and round 2 evidence apart in the activity panel.
+function addRoundMarker(text) {
+  state.logs.unshift({ marker: true, path: text });
+  renderLog();
+}
+
 function updateLog() {
   renderLog();
 }
@@ -97,6 +123,14 @@ function renderLog() {
   }
 
   for (const entry of state.logs) {
+    if (entry.marker) {
+      const marker = document.createElement('div');
+      marker.className = 'log-marker';
+      marker.textContent = entry.path;
+      container.append(marker);
+      continue;
+    }
+
     const row = document.createElement('div');
     const status = String(entry.status);
     const level = status.startsWith('2') ? 's2xx'
@@ -379,7 +413,19 @@ function renderCart() {
     && $('customerName').value.trim().length > 0
     && state.order === null;
   $('createOrder').disabled = !canCreate;
-  $('replayCreate').disabled = state.order === null;
+
+  const replay = $('replayCreate');
+  replay.disabled = state.order === null;
+  if (state.order && state.lastCreatePayload) {
+    const changed = payloadSignature(currentPayload()) !== state.lastCreatePayload;
+    replay.textContent = changed ? 'Reuse key (expect 409)' : 'Replay same key';
+    $('replayHint').textContent = changed
+      ? 'Cart differs from the placed order — reusing the CREATE key must fail with IDEMPOTENCY_KEY_REUSED.'
+      : 'Same key + same payload replays the identical order. A different payload with the same key returns 409.';
+  } else {
+    replay.textContent = 'Replay same key';
+    $('replayHint').textContent = 'Same key + same payload replays the identical order. A different payload with the same key returns 409.';
+  }
 }
 
 function renderOrderLines(container, lines, currency) {
@@ -408,6 +454,7 @@ function renderOrder() {
     $('payApprove').disabled = true;
     $('payDecline').disabled = true;
     $('refreshOrder').disabled = true;
+    $('cloneOrder').disabled = true;
     $('getReceipt').disabled = true;
     return;
   }
@@ -426,6 +473,9 @@ function renderOrder() {
   $('orderDiscount').textContent = moneyWithMinor(state.order.discountMinor, state.order.currency, true);
   $('orderTotal').textContent = moneyWithMinor(state.order.totalMinor, state.order.currency);
   renderOrderLines($('orderLines'), state.order.lines, state.order.currency);
+  $('immutableNote').textContent = paid
+    ? 'PAID is terminal: lines stay frozen. Clone into the cart to place a corrected order.'
+    : 'Order lines are frozen at creation. To change quantities, clone them into the cart and place a new order.';
   $('payResult').textContent = state.payment
     ? `${state.payment.outcome} · requestId ${state.payment.requestId}`
     : '';
@@ -434,8 +484,8 @@ function renderOrder() {
   $('payApprove').disabled = false;
   $('payDecline').disabled = false;
   $('refreshOrder').disabled = false;
+  $('cloneOrder').disabled = false;
   $('getReceipt').disabled = false;
-  $('payKey').value = state.payKey;
 }
 
 function renderReceipt() {
@@ -484,18 +534,26 @@ function renderReceipt() {
 async function placeOrder(replay) {
   const customerName = $('customerName').value.trim();
   const items = [...state.cart].map(([itemId, quantity]) => ({ itemId, quantity }));
+  const key = $('createKey').value.trim();
   if (!customerName || items.length === 0) {
     showError({ code: 'CART_EMPTY', message: 'Enter a customer name and add at least one item.' });
     return;
   }
+  if (!key) {
+    showError({ code: 'VALIDATION_ERROR', message: 'Set an Idempotency-Key before placing the order.' });
+    return;
+  }
+  state.createKey = key;
+  const body = { customerName, items };
 
   try {
     const result = await api('/api/v1/orders', {
       method: 'POST',
-      key: state.createKey,
-      body: { customerName, items },
+      key,
+      body,
     });
     state.order = result.data;
+    state.lastCreatePayload = payloadSignature(body);
     state.payment = null;
     state.receipt = null;
     if (!replay) {
@@ -510,16 +568,23 @@ async function placeOrder(replay) {
 }
 
 async function pay(outcome) {
+  const key = $('payKey').value.trim();
+  if (!key) {
+    showError({ code: 'VALIDATION_ERROR', message: 'Set an Idempotency-Key before paying.' });
+    return;
+  }
+  state.payKey = key;
   try {
     const orderId = encodeURIComponent(state.order.id);
     const result = await api(`/api/v1/orders/${orderId}/payments/mock`, {
       method: 'POST',
-      key: state.payKey,
+      key,
       body: { outcome },
     });
     state.payment = { ...result.data, requestId: result.requestId };
     state.order = result.data.order;
     state.payKey = newKey('demo-pay-retry');
+    $('payKey').value = state.payKey;
     renderOrder();
   } catch (error) {
     showError(error);
@@ -548,10 +613,42 @@ async function getReceipt() {
   }
 }
 
+// Orders are immutable in the backend. A "modified order" is therefore a new order:
+// clone the frozen lines into the cart, rotate both keys, and keep the old log evidence.
+function startNewRound(clone) {
+  if (clone && state.order) {
+    if (state.order.customerName) {
+      $('customerName').value = state.order.customerName;
+    }
+    state.cart = new Map(state.order.lines.map((line) => [line.itemId, line.quantity]));
+  }
+
+  state.round += 1;
+  state.order = null;
+  state.payment = null;
+  state.receipt = null;
+  state.lastCreatePayload = null;
+  state.createKey = newKey(`demo-create-r${state.round}`);
+  state.payKey = newKey(`demo-pay-r${state.round}`);
+  $('createKey').value = state.createKey;
+  $('payKey').value = state.payKey;
+  $('roundBadge').textContent = `Round ${state.round}`;
+  addRoundMarker(`Round ${state.round} — ${clone ? 'cloned previous lines into cart' : 'fresh keys, cart unchanged'}`);
+
+  renderCart();
+  renderOrder();
+  renderReceipt();
+  loadMenu();
+}
+
 $('refreshMenu').addEventListener('click', loadMenu);
 $('customerName').addEventListener('input', renderCart);
+$('createKey').addEventListener('input', (event) => { state.createKey = event.target.value; });
+$('payKey').addEventListener('input', (event) => { state.payKey = event.target.value; });
 $('createOrder').addEventListener('click', () => placeOrder(false));
 $('replayCreate').addEventListener('click', () => placeOrder(true));
+$('newRound').addEventListener('click', () => startNewRound(false));
+$('cloneOrder').addEventListener('click', () => startNewRound(true));
 $('payApprove').addEventListener('click', () => pay('APPROVE'));
 $('payDecline').addEventListener('click', () => pay('DECLINE'));
 $('refreshOrder').addEventListener('click', refreshOrder);
@@ -562,6 +659,7 @@ $('clearLog').addEventListener('click', () => {
 });
 
 $('demoOrigin').textContent = window.location.origin;
+$('roundBadge').textContent = `Round ${state.round}`;
 $('createKey').value = state.createKey;
 $('payKey').value = state.payKey;
 renderCart();
