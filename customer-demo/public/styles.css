@@ -153,6 +153,8 @@ input:focus { outline: 2px solid rgba(168, 95, 45, .25); border-color: var(--acc
   background: #f8f2ec;
   font-size: 13px;
 }
+.order-line { flex-wrap: wrap; }
+.order-line strong { font-variant-numeric: tabular-nums; }
 .qty-control { display: inline-flex; align-items: center; gap: 8px; }
 .qty-control strong { min-width: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 

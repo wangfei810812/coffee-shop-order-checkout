@@ -30,6 +30,10 @@ backend. No npm packages are required.
 | 4 | `POST /api/v1/orders/{id}/payments/mock` | DECLINE no-op, APPROVE atomic transition, PAID absorbing state |
 | 5 | `GET /api/v1/orders/{id}/receipt` | 409 before payment, 200 with matching totals after payment |
 
+Order and receipt cards render every frozen line using `nameSnapshot`, `unitPriceMinor`,
+`quantity` and `lineTotalMinor`, and show `subtotalMinor`, `discountMinor` and `totalMinor`
+in both formatted currency and raw minor units.
+
 ## Prerequisites
 
 - Node.js 18 or newer (verified on Node 22).

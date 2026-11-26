@@ -166,9 +166,18 @@ async function main() {
   const receipt = await request('GET', `/api/v1/orders/${order.id}/receipt`);
   expectStatus(receipt, 200, 'GET /api/v1/orders/{id}/receipt');
   assert.equal(receipt.data.orderNumber, order.orderNumber);
+  assert.equal(receipt.data.subtotalMinor, subtotal);
+  assert.equal(receipt.data.discountMinor, discount);
   assert.equal(receipt.data.totalMinor, total);
   assert.equal(receipt.data.paidAt, paidAt);
-  pass('receipt matches paid order');
+  assert.equal(receipt.data.lines.length, 2);
+  for (const line of receipt.data.lines) {
+    assert.ok(line.nameSnapshot, 'receipt line must expose nameSnapshot for the UI');
+    assert.ok(Number.isInteger(line.unitPriceMinor), 'receipt line must expose unitPriceMinor');
+    assert.ok(Number.isInteger(line.lineTotalMinor), 'receipt line must expose lineTotalMinor');
+  }
+  pass('receipt matches paid order and exposes line details',
+    `${subtotal} - ${discount} = ${total}, 2 lines with nameSnapshot`);
 
   console.log(`\nCUSTOMER API SMOKE OK — ${checks} checks, 5 customer endpoints covered.`);
 }

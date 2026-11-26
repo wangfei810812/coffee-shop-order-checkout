@@ -33,6 +33,19 @@ function money(minor, currency = 'USD') {
   }
 }
 
+// The API uses integer minor units; show both the formatted value and the raw number
+// so the demo makes the contract visible during an interview.
+function moneyWithMinor(minor, currency = 'USD', negative = false) {
+  if (minor === null || minor === undefined) {
+    return '—';
+  }
+  return `${negative ? '−' : ''}${money(minor, currency)} · ${minor}`;
+}
+
+function lineName(line) {
+  return line?.nameSnapshot ?? line?.name ?? line?.itemId ?? 'unknown item';
+}
+
 function menuItem(id) {
   return state.menu?.items.find((item) => item.id === id);
 }
@@ -375,9 +388,9 @@ function renderOrderLines(container, lines, currency) {
     const row = document.createElement('div');
     row.className = 'order-line';
     const left = document.createElement('span');
-    left.textContent = `${line.name} × ${line.quantity}`;
+    left.textContent = `${lineName(line)} × ${line.quantity}`;
     const right = document.createElement('strong');
-    right.textContent = money(line.lineTotalMinor, currency);
+    right.textContent = `${money(line.lineTotalMinor, currency)} · ${money(line.unitPriceMinor, currency)} each`;
     row.append(left, right);
     container.append(row);
   }
@@ -409,7 +422,9 @@ function renderOrder() {
 
   $('orderNumber').textContent = state.order.orderNumber;
   $('orderId').textContent = state.order.id;
-  $('orderTotal').textContent = money(state.order.totalMinor, state.order.currency);
+  $('orderSubtotal').textContent = moneyWithMinor(state.order.subtotalMinor, state.order.currency);
+  $('orderDiscount').textContent = moneyWithMinor(state.order.discountMinor, state.order.currency, true);
+  $('orderTotal').textContent = moneyWithMinor(state.order.totalMinor, state.order.currency);
   renderOrderLines($('orderLines'), state.order.lines, state.order.currency);
   $('payResult').textContent = state.payment
     ? `${state.payment.outcome} · requestId ${state.payment.requestId}`
@@ -443,7 +458,9 @@ function renderReceipt() {
   const fields = [
     ['Order', state.receipt.orderNumber],
     ['Customer', state.receipt.customerName],
-    ['Total', money(state.receipt.totalMinor, state.receipt.currency)],
+    ['Subtotal', moneyWithMinor(state.receipt.subtotalMinor, state.receipt.currency)],
+    ['Discount', moneyWithMinor(state.receipt.discountMinor, state.receipt.currency, true)],
+    ['Total', moneyWithMinor(state.receipt.totalMinor, state.receipt.currency)],
     ['Paid at', state.receipt.paidAt],
   ];
   for (const [label, value] of fields) {
