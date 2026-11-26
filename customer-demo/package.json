@@ -1,0 +1,14 @@
+{
+  "name": "coffee-shop-customer-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive customer-flow demo and API smoke check for the coffee-shop backend",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  }
+}

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coffee Shop · Customer Demo</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Customer flow · interactive demo</p>
+      <h1>Coffee Shop</h1>
+    </div>
+    <div class="topbar-meta">
+      <span id="backendStatus" class="status-dot status-unknown">API: checking…</span>
+      <span class="hint">All calls go through the local proxy at <code id="demoOrigin">this origin</code></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel menu-panel">
+      <div class="panel-head">
+        <div>
+          <h2>1 · Menu</h2>
+          <p class="muted">Server owns the price. This page only shows estimates.</p>
+        </div>
+        <button id="refreshMenu" class="ghost" type="button">Refresh</button>
+      </div>
+      <div id="offerBanner" class="offer hidden"></div>
+      <div id="menuList" class="menu-list">
+        <p class="muted">Loading menu…</p>
+      </div>
+    </section>
+
+    <section class="panel cart-panel">
+      <div class="panel-head">
+        <h2>2 · Cart</h2>
+        <span id="cartCount" class="pill">0 items</span>
+      </div>
+
+      <label class="field">
+        Customer name
+        <input id="customerName" maxlength="80" value="Alex" autocomplete="off">
+      </label>
+
+      <div id="cartLines" class="cart-lines">
+        <p class="muted">Your cart is empty.</p>
+      </div>
+
+      <div class="estimate">
+        <span>Estimate · server authoritative</span>
+        <strong id="estimateTotal">—</strong>
+      </div>
+
+      <label class="field">
+        Idempotency-Key for create
+        <input id="createKey" spellcheck="false" autocomplete="off">
+      </label>
+
+      <div class="button-row">
+        <button id="createOrder" class="primary" type="button" disabled>Place order</button>
+        <button id="replayCreate" class="ghost" type="button" disabled>Replay same key</button>
+      </div>
+      <p class="hint">Same key + same payload replays the identical order. A different payload with the same key returns 409.</p>
+    </section>
+
+    <section class="panel order-panel">
+      <div class="panel-head">
+        <h2>3 · Order &amp; payment</h2>
+        <span id="orderStatus" class="status-pill hidden">—</span>
+      </div>
+
+      <div id="orderEmpty" class="empty-state">No order yet. Place one to continue.</div>
+
+      <div id="orderDetails" class="hidden">
+        <div class="order-meta">
+          <div>
+            <span class="label">Order</span>
+            <strong id="orderNumber">—</strong>
+          </div>
+          <div class="wide">
+            <span class="label">Order id</span>
+            <code id="orderId">—</code>
+          </div>
+          <div>
+            <span class="label">Total</span>
+            <strong id="orderTotal">—</strong>
+          </div>
+        </div>
+
+        <div id="orderLines" class="order-lines"></div>
+
+        <label class="field">
+          Idempotency-Key for payment
+          <input id="payKey" spellcheck="false" autocomplete="off">
+        </label>
+
+        <div class="button-row">
+          <button id="payApprove" class="primary" type="button" disabled>Pay · APPROVE</button>
+          <button id="payDecline" class="ghost" type="button" disabled>Pay · DECLINE</button>
+          <button id="refreshOrder" class="ghost" type="button" disabled>Refresh order</button>
+        </div>
+        <p id="payResult" class="hint"></p>
+      </div>
+    </section>
+
+    <section class="panel receipt-panel">
+      <div class="panel-head">
+        <h2>4 · Receipt</h2>
+        <button id="getReceipt" class="ghost" type="button" disabled>Get receipt</button>
+      </div>
+      <div id="receiptEmpty" class="empty-state">Available only after payment is confirmed.</div>
+      <div id="receiptDetails" class="hidden"></div>
+    </section>
+
+    <section class="panel log-panel">
+      <div class="panel-head">
+        <h2>API activity</h2>
+        <button id="clearLog" class="ghost" type="button">Clear</button>
+      </div>
+      <div id="apiLog" class="api-log">
+        <p class="muted">Requests will appear here with their X-Request-Id.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
