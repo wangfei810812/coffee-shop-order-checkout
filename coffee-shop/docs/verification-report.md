@@ -60,7 +60,7 @@ SMOKE OK
 | `PayloadCanonicalizerTest` | 8 | semantic idempotency hashing |
 | `MinorUnitsTest` | 4 | integer money arithmetic |
 | `PaymentStateMachineTest` | 4 | PAID absorbing state |
-| `PostgresIntegrationTest` | 1 skipped | needs Docker daemon |
+| `PostgresIntegrationTest` | 1 skipped | Testcontainers self-skip; real PG verified separately in §7 |
 
 ## 5. Root causes fixed during this phase (not masked by expectation edits)
 
@@ -70,6 +70,30 @@ SMOKE OK
 
 ## 6. NOT_RUN / UNKNOWN
 
-- Real PostgreSQL via Testcontainers: not executed locally because the Docker daemon cannot start (host security policy blocks `wsl.exe`). The test compiles and self-skips via `@Testcontainers(disabledWithoutDocker = true)`. Run `mvn verify` on a Docker-enabled machine to execute it.
+- Real PostgreSQL **via Testcontainers**: still self-skipped locally because Testcontainers' own Docker detection does not see the Desktop engine, even though the CLI and Compose work. The test compiles; run `mvn verify` on a machine where Testcontainers detects Docker to execute it. A real PostgreSQL 15.20 engine was nevertheless verified directly (§7).
 - Full OpenAPI schema validation (e.g. strict `additionalProperties: false` checks): only the `ApiError` shape is asserted; the rest is covered by field-level JSONPath assertions against the contract's required fields.
 - Isolation-level tuning under sustained load, multi-instance clock skew, real async payment provider callbacks: out of scope, see `../phase0/07-oracle.md`.
+
+## 7. Real PostgreSQL verification (2026-11-27)
+
+After Docker Desktop became usable, a temporary `postgres:15-alpine` container was started on
+port 55432 and the packaged jar was run against it with the **default (PostgreSQL) profile** —
+not the H2 fallback. This caught two dialect defects that H2 PostgreSQL mode had masked:
+
+1. `V1__init.sql` used `CLOB` for `idempotency_record.response_snapshot`;
+   PostgreSQL has no `clob` type. Changed to `TEXT`, which both engines accept.
+2. `OrderRepository.lockByIdForUpdate` and `findById` bound `java.util.UUID` directly to a
+   `VARCHAR(36)` predicate. PostgreSQL rejects `varchar = uuid`
+   (`operator does not exist: character varying = uuid`); H2 implicitly converted it.
+   Both now pass `id.toString()`, consistent with `transitionToPaid`.
+
+Verification after both fixes:
+
+- Flyway applied V1 + V2 successfully to an empty PostgreSQL 15.20 schema.
+- App health: `UP` with liveness/readiness groups on the default profile.
+- `smoke.ps1 -Base http://localhost:18081`: **SMOKE OK** — menu 3 items / 1 offer / USD,
+  create total 1150 / discount 100, pay `APPROVED PAID`, receipt `C-1001`, owner paid orders 1.
+- `mvn -q clean verify`: EXIT 0, 68 tests, 0 failures, 0 errors, 1 skipped.
+
+Note: the temporary verification container was removed afterwards. This does **not** mean
+`PostgresIntegrationTest` ran — it remains self-skipped (see §6).

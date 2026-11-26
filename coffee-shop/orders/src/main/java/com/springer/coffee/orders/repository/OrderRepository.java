@@ -79,7 +79,7 @@ public class OrderRepository {
                 "SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
                         + "discount_minor, total_minor, version, created_at, paid_at "
                         + "FROM orders WHERE id = ? FOR UPDATE",
-                (rs, rowNum) -> map(rs.getString("id"), rs), id);
+                (rs, rowNum) -> map(rs.getString("id"), rs), id.toString());
         return found.stream().findFirst();
     }
 
@@ -88,7 +88,7 @@ public class OrderRepository {
                 "SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
                         + "discount_minor, total_minor, version, created_at, paid_at "
                         + "FROM orders WHERE id = ?",
-                (rs, rowNum) -> map(rs.getString("id"), rs), id);
+                (rs, rowNum) -> map(rs.getString("id"), rs), id.toString());
         return found.stream().findFirst();
     }
 

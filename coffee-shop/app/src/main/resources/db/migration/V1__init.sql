@@ -70,7 +70,7 @@ CREATE TABLE idempotency_record (
     payload_hash      VARCHAR(64)  NOT NULL,
     resource_id       VARCHAR(36),
     response_status   INTEGER      NOT NULL,
-    response_snapshot CLOB         NOT NULL,
+    response_snapshot TEXT         NOT NULL,
     request_id        VARCHAR(64)  NOT NULL,
     created_at        TIMESTAMP WITH TIME ZONE NOT NULL,
     CONSTRAINT pk_idempotency PRIMARY KEY (scope, idem_key)
