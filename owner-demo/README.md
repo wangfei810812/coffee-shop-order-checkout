@@ -29,7 +29,7 @@ interviewer asks for persistence, the honest next step is to add owner endpoints
 
 ```mermaid
 flowchart LR
-    B[Browser<br/>owner console] -->|same-origin /api/*| P[Node demo server<br/>localhost:3000]
+    B[Browser<br/>owner console] -->|same-origin /api/*| P[Node demo server<br/>localhost:3001]
     P -->|real proxy| A[Coffee Shop API<br/>localhost:8080]
     P -->|in-memory overlay| S[(Catalog + demo orders)]
     P -. static HTML/CSS/JS .-> B
@@ -65,7 +65,7 @@ java -jar app\target\app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 ```bash
 cd owner-demo
 npm start
-# open http://localhost:3000
+# open http://localhost:3001
 ```
 
 PowerShell:
@@ -73,7 +73,7 @@ PowerShell:
 ```powershell
 cd ..\owner-demo
 npm start
-# open http://localhost:3000
+# open http://localhost:3001
 ```
 
 Configuration (all optional):
@@ -81,23 +81,23 @@ Configuration (all optional):
 | Variable | Default | Purpose |
 |---|---|---|
 | `COFFEE_API_BASE` | `http://localhost:8080` | real backend base URL |
-| `DEMO_PORT` | `3000` | demo server port |
+| `DEMO_PORT` | `3001` | demo server port |
 | `OWNER_USER` | `owner` | username accepted by the demo server |
 | `OWNER_PASSWORD` | `demo-pass-2026` | password accepted by the demo server |
-| `OWNER_DEMO_BASE` | `http://localhost:3000` | target used by the smoke script |
+| `OWNER_DEMO_BASE` | `http://localhost:3001` | target used by the smoke script |
 
 Bash example with non-default ports:
 
 ```bash
-COFFEE_API_BASE=http://localhost:18082 DEMO_PORT=3001 npm start
-OWNER_DEMO_BASE=http://localhost:3001 npm run smoke
+COFFEE_API_BASE=http://localhost:18082 DEMO_PORT=3002 npm start
+OWNER_DEMO_BASE=http://localhost:3002 npm run smoke
 ```
 
 PowerShell example:
 
 ```powershell
 $env:COFFEE_API_BASE = "http://localhost:18082"
-$env:DEMO_PORT = "3001"
+$env:DEMO_PORT = "3002"
 npm start
 ```
 
@@ -131,7 +131,7 @@ With the demo server running:
 ```bash
 npm run smoke
 # or with a custom port:
-OWNER_DEMO_BASE=http://localhost:3001 npm run smoke
+OWNER_DEMO_BASE=http://localhost:3002 npm run smoke
 ```
 
 Expected final line:
@@ -150,9 +150,9 @@ real paid-queue proxy, activity correlation, three negative cases and overlay re
   is wrong. Check `/actuator/health` on the backend. The catalog falls back to seed values.
 - **`401 UNAUTHORIZED` unexpectedly** — the demo server checks `OWNER_USER`/`OWNER_PASSWORD`, not
   the browser input history. Re-type `owner` / `demo-pass-2026` or set matching env variables.
-- **Port 3000 already in use** — set `DEMO_PORT=3001`.
+- **Port 3001 already in use** — set `DEMO_PORT=3002`.
 - **CORS error in the browser** — you opened `public/index.html` with `file://`. Start `npm start`
-  and use `http://localhost:3000` so calls stay same-origin.
+  and use `http://localhost:3001` so calls stay same-origin.
 - **Paid queue shows 0 orders** — the backend has no paid orders yet. Use the customer demo to pay
   one order, or use the simulated order flow in this console.
 

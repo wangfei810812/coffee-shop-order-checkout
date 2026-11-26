@@ -7,7 +7,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = path.join(ROOT, 'public');
 
-const PORT = Number(process.env.DEMO_PORT ?? 3000);
+const PORT = Number(process.env.DEMO_PORT ?? 3001);
 const API_BASE = (process.env.COFFEE_API_BASE ?? 'http://localhost:8080').replace(/\/+$/, '');
 const OWNER_USER = process.env.OWNER_USER ?? 'owner';
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD ?? 'demo-pass-2026';

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-const BASE = (process.env.OWNER_DEMO_BASE ?? process.env.DEMO_BASE ?? 'http://localhost:3000').replace(/\/+$/, '');
+const BASE = (process.env.OWNER_DEMO_BASE ?? process.env.DEMO_BASE ?? 'http://localhost:3001').replace(/\/+$/, '');
 const USER = process.env.OWNER_USER ?? 'owner';
 const PASSWORD = process.env.OWNER_PASSWORD ?? 'demo-pass-2026';
 const AUTH = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
