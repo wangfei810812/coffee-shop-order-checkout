@@ -1,0 +1,15 @@
+{
+  "name": "springer-owner-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-free owner catalog/inventory/order demo for the coffee-shop case study",
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "node --check server.mjs && node --check public/app.js && node --check scripts/smoke.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

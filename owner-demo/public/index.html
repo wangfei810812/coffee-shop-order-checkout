@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coffee Shop · Owner Console Demo</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Owner Console <span class="tag">demo</span></h1>
+      <p class="subtitle">Catalog, inventory and order operations for the coffee-shop interview project.</p>
+    </div>
+    <div class="auth">
+      <label>User <input id="ownerUser" value="owner" autocomplete="off" /></label>
+      <label>Password <input id="ownerPass" type="password" value="demo-pass-2026" autocomplete="off" /></label>
+      <button id="connectBtn" class="btn primary">Connect</button>
+      <span id="authBadge" class="badge muted">not connected</span>
+    </div>
+  </header>
+
+  <div class="notice">
+    <strong>Demo boundary:</strong> catalog loads come from the real <code>GET /api/v1/menu</code>,
+    and the paid queue is proxied from the real owner API. Catalog edits, restocks and order
+    search are <em>simulated in this process only</em> — nothing is written to the coffee-shop database.
+  </div>
+
+  <div id="globalError" class="error-banner" hidden></div>
+
+  <section class="stats">
+    <div class="stat"><span>Backend</span><strong id="statBackend">checking…</strong></div>
+    <div class="stat"><span>Catalog source</span><strong id="statCatalogSource">—</strong></div>
+    <div class="stat"><span>Simulated orders</span><strong id="statDemoOrders">—</strong></div>
+    <div class="stat"><span>Real paid queue</span><strong id="statPaidQueue">—</strong></div>
+  </section>
+
+  <main class="layout">
+    <section class="panel catalog-panel">
+      <div class="panel-head">
+        <h2>Catalog &amp; inventory</h2>
+        <button id="refreshCatalogBtn" class="btn ghost">Refresh</button>
+      </div>
+      <p class="hint">Edit price (minor units), stock or availability, then press Save. Version increments locally.</p>
+      <table class="data-table">
+        <thead>
+          <tr><th>Item</th><th>Price</th><th>Stock</th><th>Available</th><th>Ver.</th><th></th></tr>
+        </thead>
+        <tbody id="catalogTableBody"></tbody>
+      </table>
+      <div class="offers">
+        <h3>Active offer</h3>
+        <ul id="offerList"></ul>
+      </div>
+    </section>
+
+    <section class="panel orders-panel">
+      <div class="panel-head">
+        <h2>Order queries</h2>
+        <button id="refreshOrdersBtn" class="btn ghost">Refresh</button>
+      </div>
+      <div class="filters">
+        <select id="orderStatusFilter" aria-label="Status filter">
+          <option value="ALL">ALL statuses</option>
+          <option value="PAID">PAID</option>
+          <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+        </select>
+        <input id="orderCustomerFilter" placeholder="customer contains…" />
+        <input id="orderNumberFilter" placeholder="order number contains…" />
+        <button id="orderSearchBtn" class="btn primary">Search</button>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr><th>Order</th><th>Customer</th><th>Status</th><th>Total</th><th>Source</th></tr>
+        </thead>
+        <tbody id="orderTableBody"></tbody>
+      </table>
+
+      <div id="detailPanel" class="detail" hidden>
+        <div class="panel-head">
+          <h3 id="detailTitle">Order detail</h3>
+          <button id="closeDetailBtn" class="btn ghost">Close</button>
+        </div>
+        <div id="detailContent"></div>
+        <div id="detailActions" class="detail-actions"></div>
+      </div>
+
+      <details class="simulate">
+        <summary>Simulate a new order (demo data)</summary>
+        <p class="hint">Pricing uses the current catalog overlay, including the 1+1 offer.</p>
+        <form id="demoOrderForm">
+          <label>Customer <input id="demoCustomer" value="Taylor" maxlength="80" required /></label>
+          <div id="demoOrderItems" class="qty-grid"></div>
+          <button type="submit" class="btn primary">Create simulated order</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="panel activity-panel">
+      <div class="panel-head">
+        <h2>API activity</h2>
+        <button id="refreshActivityBtn" class="btn ghost">Refresh</button>
+      </div>
+      <p class="hint">Each row carries the same <code>X-Request-Id</code> shown by the backend logger.</p>
+      <div id="activityList" class="activity-list"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
