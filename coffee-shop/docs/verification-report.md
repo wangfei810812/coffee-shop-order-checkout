@@ -7,7 +7,7 @@ Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 
 | Command | Result | Evidence |
 |---|---|---|
 | `mvn -q -DskipTests compile` | EXIT 0 | all six modules compiled |
-| `mvn -q clean verify` | EXIT 0 | 68 tests, 0 failures, 0 errors, 1 skipped |
+| `mvn -q clean verify` | EXIT 0 | 71 tests, 0 failures, 0 errors, 1 skipped |
 | `mvn -q -DskipTests install` | EXIT 0 | reactor modules installed; `app/target/app-1.0.0-SNAPSHOT.jar` produced (30,002,133 bytes) |
 | `java -jar app/target/... --spring.profiles.active=local --server.port=18080` | READY after 7s | `/actuator/health` returned `{"status":"UP","groups":["liveness","readiness"]}` |
 | `BASE=http://localhost:18080 bash scripts/smoke.sh` | SMOKE OK | live HTTP through all five demo steps |
@@ -48,11 +48,12 @@ SMOKE OK
 | O11 create-time stock shortage | `Phase5OracleE2ETest.O11_createTimeStockShortage` | PASS (409, no order, stock unchanged) |
 | Contract error shape | `Phase5OracleE2ETest.contract_shapeOfEveryErrorFollowsApiErrorSchema` | PASS (code/message textual) |
 
-## 4. Test suite breakdown (68 total, 1 skipped)
+## 4. Test suite breakdown (71 total, 1 skipped)
 
 | Class | Tests | Note |
 |---|---|---|
 | `Phase5OracleE2ETest` | 12 | real HTTP on random port + independent DB assertions |
+| `LoggingIntegrationTest` | 3 | MDC propagation, `http_request`, `order_created`, scope restoration |
 | `Phase4ApiTest` | 12 | MockMvc, all six endpoints |
 | `PricingEngineTest` | 11 | pure pricing rules |
 | `Phase3PersistenceTest` | 8 | service + DB, concurrency |
@@ -93,7 +94,33 @@ Verification after both fixes:
 - App health: `UP` with liveness/readiness groups on the default profile.
 - `smoke.ps1 -Base http://localhost:18081`: **SMOKE OK** — menu 3 items / 1 offer / USD,
   create total 1150 / discount 100, pay `APPROVED PAID`, receipt `C-1001`, owner paid orders 1.
-- `mvn -q clean verify`: EXIT 0, 68 tests, 0 failures, 0 errors, 1 skipped.
+- `mvn -q clean verify`: EXIT 0, 71 tests, 0 failures, 0 errors, 1 skipped.
 
 Note: the temporary verification container was removed afterwards. This does **not** mean
 `PostgresIntegrationTest` ran — it remains self-skipped (see §6).
+
+## 8. Logging verification (2026-11-27)
+
+The logging pass was verified by `LoggingIntegrationTest` (3 tests) and by inspecting the rolling
+file emitted during the full suite. Real lines from the run, redacting nothing sensitive:
+
+```
+2026-11-27T01:46:35.367+08:00 INFO  [64dda55b-...|||] c.s.c.app.web.RequestLoggingFilter - http_request method=POST path=/api/v1/orders status=201 durationMs=7 outcome=ok
+2026-11-27T01:46:35.367+08:00 INFO  [64dda55b-...|6d8236ec-...|CREATE|queue-order-a] c.s.c.o.service.CreateOrderService - order_created orderId=6d8236ec-... orderNumber=C-1027 totalMinor=1150 lines=2
+2026-11-27T01:46:35.398+08:00 INFO  [2b2283df-...|6d8236ec-...|PAY|queue-pay-a] c.s.c.payment.service.PaymentService - payment_approved orderId=6d8236ec-... version=1 paidAt=...
+2026-11-27T01:46:35.032+08:00 WARN  [9d6f67e6-...|||] c.s.c.app.web.ApiExceptionHandler - api_rejected code=INSUFFICIENT_STOCK status=409 message=Requested quantity is not available for cookie
+```
+
+Checks performed:
+
+- `http_request` appears exactly once per dispatched request with status and latency;
+  4xx is WARN and 5xx is ERROR.
+- `order_created` / `payment_approved` are emitted **after** commit and carry `orderId`,
+  `idemScope` and `idemKey` in MDC in addition to the request id.
+- `owner_auth_failed` logs only a coarse reason (`missing_header`, `invalid_credentials`, ...);
+  no username, password or `Authorization` value appears in console/file output.
+- `MdcContext` restores prior values and sanitises CRLF/control characters; the appender pattern
+  renders empty MDC fields as `-` so grep columns stay stable.
+- `logback-spring.xml` writes to both console and a rolling file. During Maven tests the file is
+  `<module>/logs/coffee-shop.log` because the working directory is the module directory; when
+  running the packaged jar it is relative to the launch directory unless `COFFEE_LOG_DIR` is set.

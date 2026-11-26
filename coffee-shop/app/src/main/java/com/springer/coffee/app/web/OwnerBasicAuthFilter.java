@@ -5,6 +5,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -25,6 +27,8 @@ import java.util.Base64;
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class OwnerBasicAuthFilter extends OncePerRequestFilter {
 
+    private static final Logger log = LoggerFactory.getLogger(OwnerBasicAuthFilter.class);
+
     private final OwnerAuthenticator authenticator;
 
     public OwnerBasicAuthFilter(OwnerAuthenticator authenticator) {
@@ -41,20 +45,30 @@ public class OwnerBasicAuthFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         boolean authenticated = false;
-        if (header != null && header.startsWith("Basic ")) {
-            try {
-                String decoded = new String(Base64.getDecoder().decode(header.substring(6)),
-                        StandardCharsets.UTF_8);
-                int colon = decoded.indexOf(':');
-                if (colon > 0) {
-                    authenticated = authenticator.matches(
-                            decoded.substring(0, colon), decoded.substring(colon + 1));
+        String reason = "missing_header";
+        if (header != null) {
+            if (header.startsWith("Basic ")) {
+                try {
+                    String decoded = new String(Base64.getDecoder().decode(header.substring(6)),
+                            StandardCharsets.UTF_8);
+                    int colon = decoded.indexOf(':');
+                    if (colon > 0) {
+                        authenticated = authenticator.matches(
+                                decoded.substring(0, colon), decoded.substring(colon + 1));
+                        reason = authenticated ? null : "invalid_credentials";
+                    } else {
+                        reason = "malformed_credentials";
+                    }
+                } catch (IllegalArgumentException e) {
+                    reason = "malformed_credentials";
                 }
-            } catch (IllegalArgumentException ignored) {
-                authenticated = false;
+            } else {
+                reason = "unsupported_scheme";
             }
         }
         if (!authenticated) {
+            // Log only a coarse reason: never the submitted username, password or header.
+            log.warn("owner_auth_failed path={} reason={}", request.getRequestURI(), reason);
             response.setHeader("WWW-Authenticate", "Basic realm=\"coffee-owner\"");
             response.setStatus(401);
             response.setContentType("application/json");
@@ -63,6 +77,7 @@ public class OwnerBasicAuthFilter extends OncePerRequestFilter {
                     "{\"code\":\"UNAUTHORIZED\",\"message\":\"Owner authentication required.\"}");
             return;
         }
+        log.debug("owner_auth_succeeded path={}", request.getRequestURI());
         chain.doFilter(request, response);
     }
 }

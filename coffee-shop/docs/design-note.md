@@ -144,6 +144,38 @@ stored in `idempotency_record.request_id`. It is deliberately distinct from the 
 `Idempotency-Key`; being able to explain that distinction is part of the engineering signal.
 No credentials or payment secrets are logged.
 
+### 7.1 Logging design
+
+Logging was added as a cross-cutting concern after the first implementation pass: the code had
+correct behaviour but almost no post-hoc debuggability. The chosen shape is deliberately cheap
+to grep and safe to ship:
+
+```mermaid
+flowchart LR
+    R[CorrelationIdFilter<br/>validate + MDC requestId] --> L[RequestLoggingFilter<br/>one http_request line]
+    L --> S[Service layer<br/>orderId / idemScope / idemKey in MDC]
+    S --> E[ApiExceptionHandler<br/>code + status, stack only for 500]
+    L & S & E --> O[logback-spring.xml<br/>console + rolling file]
+```
+
+| Event | Level | Why it exists |
+|---|---|---|
+| `http_request` | INFO / WARN / ERROR | single completion record with status and latency |
+| `order_created`, `payment_approved`, `payment_declined` | INFO | business milestones, emitted after commit |
+| `payment_noop_after_paid`, `*_idempotency_replay` | INFO | proves absorbing state and replay paths in logs |
+| `api_rejected`, `api_validation_failed` | WARN / INFO | expected failures without noisy stack traces |
+| `api_unexpected_error`, `http_request_exception` | ERROR | unexpected failures with stack traces |
+| `owner_auth_failed` | WARN | coarse reason only; never username or password |
+
+`MdcContext` is a try-with-resources scope that restores previous MDC values, so a service adding
+`orderId` cannot leak it into the next request. Values are sanitised against CRLF/control-character
+injection before reaching an appender. `logback-spring.xml` uses one pattern for console and a
+10 MB × 14-day rolling file; `COFFEE_LOG_DIR` relocates the file in containers.
+
+**Cost:** a small amount of boilerplate in two filters plus one helper in `common`.
+**Alternative rejected:** per-repository SQL logging — too noisy and it would duplicate the request
+summary without adding business meaning.
+
 ## 8. Error mapping
 
 Business failures never become 500: validation → 400, semantic item errors → 422, not found →

@@ -10,6 +10,9 @@ target/
 extract_docx.py
 *.tmp
 
+# Runtime logs (written by logback-spring.xml)
+logs/
+
 # IDE
 .idea/
 *.iml

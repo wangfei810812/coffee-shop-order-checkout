@@ -5,17 +5,20 @@ import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
+import com.springer.coffee.common.logging.MdcContext;
+import com.springer.coffee.common.logging.MdcKeys;
 import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.repository.IdempotencyStore;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.payment.domain.PaymentOutcome;
 import com.springer.coffee.payment.domain.PaymentStateMachine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +37,8 @@ import java.util.UUID;
 public class PaymentService {
 
     public record PayResult(int status, String resultJson) {}
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
     private final OrderRepository orders;
     private final CatalogRepository catalog;
@@ -59,24 +64,47 @@ public class PaymentService {
     public PayResult pay(UUID orderId, byte[] rawJson, String idemKey, String requestId) {
         validateKey(idemKey);
         String hash = canonicalizer.hash(rawJson);
-        String replay = idempotency.replayOrThrow("PAY", idemKey, hash);
-        if (replay != null) {
-            return new PayResult(200, replay);
-        }
 
-        try {
-            return tx.execute(status -> payInTransaction(orderId, rawJson, idemKey, hash, requestId));
-        } catch (DuplicateKeyException concurrentWinner) {
-            String stored = idempotency.replayOrThrow("PAY", idemKey, hash);
-            if (stored == null) {
-                throw concurrentWinner;
+        try (MdcContext ignored = MdcContext.of()
+                .put(MdcKeys.ORDER_ID, orderId.toString())
+                .put(MdcKeys.IDEM_SCOPE, "PAY")
+                .put(MdcKeys.IDEM_KEY, idemKey)) {
+            log.debug("payment_started hash={}", hash);
+
+            String replay = idempotency.replayOrThrow("PAY", idemKey, hash);
+            if (replay != null) {
+                log.info("payment_idempotency_replay hash={}", hash);
+                return new PayResult(200, replay);
             }
-            return new PayResult(200, stored);
+
+            try {
+                PaymentTxResult result =
+                        tx.execute(status -> payInTransaction(orderId, rawJson, idemKey, hash, requestId));
+                // Emit state-changing milestones only after the whole transaction commits.
+                if (result.transitioned()) {
+                    log.info("payment_approved orderId={} version={} paidAt={}",
+                            orderId, result.order().version(), result.order().paidAt());
+                } else if ("DECLINED".equals(result.outcomeText())) {
+                    log.info("payment_declined orderId={} version={}", orderId, result.order().version());
+                } else {
+                    log.info("payment_noop_after_paid orderId={} outcome={} version={}",
+                            orderId, result.outcomeText(), result.order().version());
+                }
+                return new PayResult(200, result.json());
+            } catch (DuplicateKeyException concurrentWinner) {
+                String stored = idempotency.replayOrThrow("PAY", idemKey, hash);
+                if (stored == null) {
+                    log.warn("payment_idempotency_race_unresolved hash={}", hash);
+                    throw concurrentWinner;
+                }
+                log.info("payment_idempotency_race_replay hash={}", hash);
+                return new PayResult(200, stored);
+            }
         }
     }
 
-    private PayResult payInTransaction(UUID orderId, byte[] rawJson, String idemKey,
-                                       String hash, String requestId) {
+    private PaymentTxResult payInTransaction(UUID orderId, byte[] rawJson, String idemKey,
+                                             String hash, String requestId) {
         PaymentOutcome outcome = parseOutcome(rawJson);
 
         // Lock the order row first: all approvals of the same order serialise here.
@@ -94,6 +122,8 @@ public class PaymentService {
             catalog.lockItemsForUpdate(itemIds);
             for (var line : order.lines()) {
                 if (!catalog.decrementIfAvailable(line.itemId(), line.quantity())) {
+                    log.warn("payment_stock_shortage itemId={} requested={}",
+                            line.itemId(), line.quantity());
                     throw ApiException.insufficientStock(
                             "Requested quantity is not available for " + line.itemId());
                 }
@@ -110,8 +140,10 @@ public class PaymentService {
                 : (outcome.isApprove() ? "APPROVED" : "DECLINED");
         String json = writeResult(outcomeText, current);
         idempotency.insert("PAY", idemKey, hash, orderId.toString(), 200, json, requestId);
-        return new PayResult(200, json);
+        return new PaymentTxResult(json, outcomeText, decision.shouldTransition(), current);
     }
+
+    private record PaymentTxResult(String json, String outcomeText, boolean transitioned, Order order) {}
 
     private PaymentOutcome parseOutcome(byte[] rawJson) {
         try {

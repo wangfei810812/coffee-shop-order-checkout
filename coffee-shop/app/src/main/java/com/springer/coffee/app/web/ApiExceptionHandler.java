@@ -26,19 +26,25 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> handle(ApiException e) {
+        // Expected business failures: record the stable code once, without a stack trace.
+        // The request id comes from MDC, so this line joins the same trace as http_request.
+        log.warn("api_rejected code={} status={} message={}",
+                e.errorCode().code(), e.errorCode().statusCode(), e.getMessage());
         return response(e.errorCode().statusCode(), e.errorCode().code(), e.getMessage(), e.details());
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class,
             IllegalArgumentException.class})
     public ResponseEntity<Map<String, Object>> handleValidation(Exception e) {
+        log.info("api_validation_failed type={}", e.getClass().getSimpleName());
         return response(400, ApiErrorCode.VALIDATION_ERROR.code(),
                 ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleUnexpected(Exception e) {
-        log.error("Unexpected server error (requestId in MDC): {}", e.toString());
+        // Only truly unexpected failures carry a stack trace; bodies and headers are never logged.
+        log.error("api_unexpected_error type={} message={}", e.getClass().getSimpleName(), e.getMessage(), e);
         return response(500, ApiErrorCode.INTERNAL_ERROR.code(),
                 ApiErrorCode.INTERNAL_ERROR.defaultMessage(), Map.of());
     }

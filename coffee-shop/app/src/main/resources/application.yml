@@ -45,10 +45,17 @@ coffee:
   sql:
     # Dialect-specific sequence allocation; both avoid the forbidden MAX+1 pattern.
     next-order-number: "SELECT nextval('order_number_seq')"
+  logging:
+    # Used by logback-spring.xml for the rolling file appender.
+    directory: ${COFFEE_LOG_DIR:logs}
 
 logging:
   level:
     root: INFO
     com.springer.coffee: INFO
-  pattern:
-    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
+    # Keep framework chatter below business events; raise temporarily when diagnosing.
+    org.springframework: WARN
+    com.zaxxer: WARN
+    org.hibernate.validator: WARN
+    # Flyway versions stay visible: they are useful evidence during startup debugging.
+    org.flywaydb.core: INFO

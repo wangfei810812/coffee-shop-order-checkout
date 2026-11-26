@@ -94,6 +94,15 @@ A reservation state for real async payment; `event_outbox` for audit and webhook
 configurable TTL for idempotency records; contract tests generated from `openapi.yaml`; and a
 load test to validate the lock strategy under contention. Order them by risk, not novelty.
 
+### Q9. A customer says payment succeeded but the receipt is wrong. What do you look at?
+Start with `X-Request-Id`: one `http_request` line gives method, path, status and latency, and the
+same id is stored in `idempotency_record.request_id`. Then follow `orderId`/`idemScope`/`idemKey`
+in MDC to `order_created` and `payment_approved` to verify the commit happened and see the exact
+version/paidAt. A `payment_noop_after_paid` line explains a retry with a different key; a
+`payment_stock_shortage` WARN explains a 409. Business errors carry the stable code without a
+stack trace; only unexpected failures carry a stack. Say explicitly that credentials, headers,
+query strings and bodies are not logged — debugging must not become a data leak.
+
 ## 4. Responsibility boundaries — one sentence per layer
 
 - `app`: HTTP translation, authentication filter, correlation, exception mapping, wiring.
@@ -101,16 +110,18 @@ load test to validate the lock strategy under contention. Order them by risk, no
 - `payment`: deterministic outcome enumeration, state-machine decision, approval transaction.
 - `catalog`: menu read model and inventory operations under lock.
 - `owner`: credential verification and paid-queue read model.
-- `common`: money arithmetic, stable error codes, canonicalization — no framework dependencies.
+- `common`: money arithmetic, stable error codes, canonicalization, MDC helper — no Spring/JDBC
+  dependencies (only the SLF4J API).
 
 ## 5. Rehearsal checklist
 
-- [ ] `mvn clean verify` from a clean checkout: 68 tests, 1 skipped.
+- [ ] `mvn clean verify` from a clean checkout: 71 tests, 1 skipped.
 - [ ] Start the packaged jar with `--spring.profiles.active=local`; health UP in under 10s.
 - [ ] Run `scripts/smoke.sh`; final line `SMOKE OK`.
 - [ ] Say the five-part answer for "where do you deduct stock" without looking.
 - [ ] Draw the state machine and the four guards from memory.
 - [ ] Explain the difference between `Idempotency-Key` and `X-Request-Id` in one sentence.
+- [ ] Trace one order across `http_request` → `order_created` → `payment_approved` by request id.
 - [ ] State three things that are explicitly NOT implemented, before being asked.
 
 ## 6. Honesty rules

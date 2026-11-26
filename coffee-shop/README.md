@@ -112,10 +112,36 @@ Startup aborts with a precise message when any of these are missing or malformed
 | `coffee.owner-username` | `COFFEE_OWNER_USER` | owner demo account |
 | `coffee.owner-password-verifier` | `COFFEE_OWNER_VERIFIER` | PBKDF2-SHA256 verifier, never plaintext |
 | `spring.datasource.*` | `COFFEE_DB_URL/USER/PASSWORD` | PostgreSQL connection (default profile) |
+| `coffee.logging.directory` | `COFFEE_LOG_DIR` | rolling log directory (default `logs`) |
 
 An additional `StartupGuard` verifies seed presence, the owner verifier shape, and that no owner
 password is stored in plaintext. This directly addresses the "demo failed to start due to missing
 configuration" class of problem.
+
+## Logging & observability
+
+`logback-spring.xml` writes the same structured pattern to the console and to a rolling file:
+
+```
+time | level | requestId | orderId | idemScope | idemKey | logger | message | stack
+```
+
+- **Console + file**: `<working-dir>/logs/coffee-shop.log` (for example `app/logs` when tests run
+  from the `app` module), daily/size-based rollover (10 MB, 14 days, 100 MB cap).
+- **Request lifecycle**: one `http_request` line per request with method, path, status, duration and
+  outcome; expected 4xx are WARN, 5xx are ERROR.
+- **Business milestones**: `order_created`, `payment_approved`, `payment_declined`,
+  `payment_noop_after_paid`, idempotency replays and races. State-changing events are logged only
+  **after** the transaction commits, so a rolled-back write never appears as success.
+- **Correlation**: `X-Request-Id` (or a generated UUID) is in MDC, the response header and the
+  idempotency record. `orderId`, `idemScope` and `idemKey` are scoped to the service call and removed
+  afterwards.
+- **Safety**: incoming request ids are validated before entering logs; credentials, `Authorization`
+  headers, query strings and request bodies are never logged. Business errors do not print stack
+  traces; only unexpected exceptions do.
+- **Levels**: `logging.level.root=INFO`, `com.springer.coffee=INFO`, Spring/Hikari/Validator at
+  WARN, Flyway at INFO. Raise a package to DEBUG temporarily when diagnosing
+  (`--logging.level.com.springer.coffee=DEBUG`).
 
 ## Demo credentials (local testing only)
 

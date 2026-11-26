@@ -4,17 +4,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
+import com.springer.coffee.common.logging.MdcContext;
+import com.springer.coffee.common.logging.MdcKeys;
 import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.domain.OrderStatus;
 import com.springer.coffee.orders.domain.PricingEngine;
 import com.springer.coffee.orders.repository.IdempotencyStore;
 import com.springer.coffee.orders.repository.OrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +33,8 @@ import java.util.UUID;
 public class CreateOrderService {
 
     public record CreateResult(int status, String orderJson) {}
+
+    private static final Logger log = LoggerFactory.getLogger(CreateOrderService.class);
 
     private final OrderRepository orders;
     private final CatalogRepository catalog;
@@ -61,26 +66,42 @@ public class CreateOrderService {
         validateKey(idemKey);
         String hash = canonicalizer.hash(rawJson);
 
-        String replay = idempotency.replayOrThrow("CREATE", idemKey, hash);
-        if (replay != null) {
-            return new CreateResult(201, replay);
-        }
+        // Scope/key stay in MDC for every log line emitted by this call, including the
+        // transaction callback; close() restores the previous request-only context.
+        try (MdcContext ignored = MdcContext.of()
+                .put(MdcKeys.IDEM_SCOPE, "CREATE")
+                .put(MdcKeys.IDEM_KEY, idemKey)) {
+            log.debug("create_order_started hash={}", hash);
 
-        try {
-            return tx.execute(status -> {
-                Order order = createInTransaction(rawJson);
-                String json = write(order);
-                idempotency.insert("CREATE", idemKey, hash, order.id().toString(), 201, json, requestId);
-                return new CreateResult(201, json);
-            });
-        } catch (DuplicateKeyException concurrentWinner) {
-            // Another request with the same key won the INSERT race. Re-read to decide
-            // between a legitimate replay and a payload conflict.
-            String stored = idempotency.replayOrThrow("CREATE", idemKey, hash);
-            if (stored == null) {
-                throw concurrentWinner;
+            String replay = idempotency.replayOrThrow("CREATE", idemKey, hash);
+            if (replay != null) {
+                log.info("create_idempotency_replay hash={}", hash);
+                return new CreateResult(201, replay);
             }
-            return new CreateResult(201, stored);
+
+            try {
+                Created created = tx.execute(status -> {
+                    Order order = createInTransaction(rawJson);
+                    String json = write(order);
+                    idempotency.insert("CREATE", idemKey, hash, order.id().toString(), 201, json, requestId);
+                    return new Created(order, json);
+                });
+                // Log after commit: a rolled-back transaction must never appear as created.
+                log.info("order_created orderId={} orderNumber={} totalMinor={} lines={}",
+                        created.order().id(), created.order().orderNumber(),
+                        created.order().totalMinor(), created.order().lines().size());
+                return new CreateResult(201, created.json());
+            } catch (DuplicateKeyException concurrentWinner) {
+                // Another request with the same key won the INSERT race. Re-read to decide
+                // between a legitimate replay and a payload conflict.
+                String stored = idempotency.replayOrThrow("CREATE", idemKey, hash);
+                if (stored == null) {
+                    log.warn("create_idempotency_race_unresolved hash={}", hash);
+                    throw concurrentWinner;
+                }
+                log.info("create_idempotency_race_replay hash={}", hash);
+                return new CreateResult(201, stored);
+            }
         }
     }
 
@@ -159,6 +180,8 @@ public class CreateOrderService {
             throw ApiException.validation("Malformed JSON body");
         }
     }
+
+    private record Created(Order order, String json) {}
 
     private record CreateDraft(String customerName, List<PricingEngine.LineInput> lines) {}
 
