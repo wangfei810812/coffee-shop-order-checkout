@@ -153,8 +153,14 @@ real paid-queue proxy, activity correlation, three negative cases and overlay re
 - **Port 3001 already in use** — set `DEMO_PORT=3002`.
 - **CORS error in the browser** — you opened `public/index.html` with `file://`. Start `npm start`
   and use `http://localhost:3001` so calls stay same-origin.
-- **Paid queue shows 0 orders** — the backend has no paid orders yet. Use the customer demo to pay
-  one order, or use the simulated order flow in this console.
+- **Paid queue shows 0 orders / real orders are missing from search** — first check that
+  `COFFEE_API_BASE` points to the **same backend JVM** the customer demo used. With the `local`
+  profile every JVM has its own in-memory H2 database, so a backend on 18086 does not see orders
+  created against 8080. Check both:
+  `curl -u owner:demo-pass-2026 http://<backend>:<port>/api/v1/owner/orders` and the
+  `apiBase=` value in the owner-demo startup log. Restart the demo with the correct base URL, for
+  example `COFFEE_API_BASE=http://localhost:8080 npm start`. If the queue is genuinely empty, use
+  the customer demo to pay one order, or use the simulated order flow in this console.
 
 ## Files
 
