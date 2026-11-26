@@ -17,6 +17,20 @@ Wait for `Started CoffeeShopApplication`, then in a second terminal:
 BASE=http://localhost:8080 bash scripts/smoke.sh
 ```
 
+**Windows PowerShell 5.1:** do not type the Bash command above verbatim — `BASE=...` is parsed
+as a command name. Use the native script instead:
+
+```powershell
+.\scripts\smoke.ps1                       # defaults to http://localhost:8080
+.\scripts\smoke.ps1 -Base http://localhost:18080
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\smoke.ps1   # if local scripts are blocked
+```
+
+If you prefer the Bash script from PowerShell, set the variable on its own line first:
+`$env:BASE = "http://localhost:8080"` then `bash scripts/smoke.sh`.
+Remember that `curl` in Windows PowerShell is an alias for `Invoke-RestMethod`; use `curl.exe`
+if you write the requests by hand.
+
 Expected final line: `SMOKE OK`. If any config value is missing or malformed, startup aborts
 with a precise message from `AppStartupProperties` / `StartupGuard` instead of failing on the
 first request.

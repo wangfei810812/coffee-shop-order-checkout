@@ -41,6 +41,36 @@ BASE=http://localhost:8080 bash scripts/smoke.sh
 > module, and `spring-boot:run -pl app` cannot resolve sibling module jars unless `-am` is
 > used with the reactor. The packaged jar is the single reliable command.
 
+### Windows PowerShell 5.1
+
+The commands above are Bash syntax. In PowerShell, `BASE=... bash ...` is **not** valid —
+it is parsed as a command name and fails with `CommandNotFoundException`. Use either the
+native PowerShell smoke script (recommended on Windows) or set the variable first:
+
+```powershell
+cd coffee-shop
+mvn clean verify
+mvn -q -DskipTests install
+java -jar app\target\app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
+```
+
+In a second PowerShell terminal:
+
+```powershell
+.\scripts\smoke.ps1
+# or with a non-default port:
+.\scripts\smoke.ps1 -Base http://localhost:18080
+# if the execution policy blocks local scripts:
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\smoke.ps1
+
+# To run the Bash script from PowerShell instead, set the env var first:
+$env:BASE = "http://localhost:8080"
+bash scripts/smoke.sh
+```
+
+> Also note: in Windows PowerShell, `curl` is an alias for `Invoke-RestMethod` and does not
+> accept Bash-style flags. Use `curl.exe`, `Invoke-RestMethod`, or the scripts above.
+
 ## Quick start (production-shaped, Docker)
 
 ```bash

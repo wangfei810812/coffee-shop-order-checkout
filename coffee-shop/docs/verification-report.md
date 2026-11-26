@@ -11,6 +11,13 @@ Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 
 | `mvn -q -DskipTests install` | EXIT 0 | reactor modules installed; `app/target/app-1.0.0-SNAPSHOT.jar` produced (30,002,133 bytes) |
 | `java -jar app/target/... --spring.profiles.active=local --server.port=18080` | READY after 7s | `/actuator/health` returned `{"status":"UP","groups":["liveness","readiness"]}` |
 | `BASE=http://localhost:18080 bash scripts/smoke.sh` | SMOKE OK | live HTTP through all five demo steps |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\smoke.ps1 -Base http://localhost:18080` | SMOKE OK | Windows PowerShell 5.1; same five steps via `Invoke-RestMethod` |
+
+> Cross-shell note: `BASE=... bash ...` is Bash syntax and fails in Windows PowerShell 5.1
+> with `CommandNotFoundException`. Use `scripts/smoke.ps1` on Windows, or set
+> `$env:BASE = "http://localhost:8080"` on its own line before calling the Bash script.
+> `curl` in Windows PowerShell is an alias for `Invoke-RestMethod`, so `curl.exe` is required
+> for hand-written curl examples.
 
 ## 2. Live smoke output (abridged)
 
