@@ -107,6 +107,13 @@ curl -s http://localhost:8080/actuator/health
 Requires a running Docker daemon (used for both the app image and Testcontainers tests).
 If Docker is unavailable on the machine, the `local` profile above is the supported fallback.
 
+### Viewing application logs
+
+See [docs/docker-log-troubleshooting.md](docs/docker-log-troubleshooting.md) for the full
+runbook: following `coffee-shop-app` logs in real time, filtering in PowerShell, correlating
+`X-Request-Id` with log lines, reading the rolling file inside the container, and forcing a
+recreate when the running container still uses an older image.
+
 ### Troubleshooting: `Internal Server Error ... dockerDesktopLinuxEngine ... v1.46/containers/json`
 
 This means the Compose CLI reached Docker Desktop's Windows named pipe, but the **Linux engine
