@@ -2,7 +2,7 @@
 # App image + PostgreSQL. Testcontainers tests create their own isolated DB at test time.
 services:
   db:
-    image: postgres:15-alpine
+    image: m.daocloud.io/docker.io/library/postgres:15-alpine
     environment:
       POSTGRES_DB: coffee
       POSTGRES_USER: coffee
