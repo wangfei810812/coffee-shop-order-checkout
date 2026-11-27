@@ -19,5 +19,8 @@ spring:
 
 coffee:
   profile: local
+  local:
+    # TCP port for the local-only H2 server used by IntelliJ Database / external clients.
+    h2-tcp-port: 9092
   sql:
     next-order-number: "SELECT NEXT VALUE FOR order_number_seq"

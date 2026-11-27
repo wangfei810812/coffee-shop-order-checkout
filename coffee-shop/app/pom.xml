@@ -64,10 +64,11 @@
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- Compile scope because LocalH2ServerConfig references org.h2.tools.Server.
+             The server bean is @Profile("local"), so H2 is never started outside local. -->
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>runtime</scope>
         </dependency>
 
         <dependency>

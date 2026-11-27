@@ -29,7 +29,7 @@ Dependencies point downward only — no cycles. `common` is the shared kernel.
 
 ```bash
 cd coffee-shop
-mvn clean verify                      # compiles + 68 tests (1 Testcontainers test skips without Docker)
+mvn clean verify                      # compiles + 71 tests (1 Testcontainers test skips without Docker)
 mvn -q -DskipTests install             # installs sibling modules into the local Maven repo
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 # service on http://localhost:8080
@@ -70,6 +70,26 @@ bash scripts/smoke.sh
 
 > Also note: in Windows PowerShell, `curl` is an alias for `Invoke-RestMethod` and does not
 > accept Bash-style flags. Use `curl.exe`, `Invoke-RestMethod`, or the scripts above.
+
+### Inspect the local H2 database from IntelliJ
+
+The local profile starts an H2 TCP server inside the application JVM on port 9092, so
+IntelliJ's Database tool sees the same in-memory schema and rows as the running app. A direct
+`jdbc:h2:mem:coffee` connection from the IDE would create a separate, empty database.
+
+| Field | Value |
+|---|---|
+| Driver | H2 |
+| URL | `jdbc:h2:tcp://localhost:9092/mem:coffee;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH` |
+| User | `sa` |
+| Password | empty |
+
+Tables after Flyway: `category`, `combo_offer`, `menu_item`, `orders`, `order_line`,
+`idempotency_record`, `owner_account`, `flyway_schema_history`.
+
+The server is local-profile only and binds to localhost. Override the port with
+`coffee.local.h2-tcp-port`, for example `--coffee.local.h2-tcp-port=9093`. It is a JVM-wide
+singleton, so the multiple Spring test contexts do not race for the same port.
 
 ## Quick start (production-shaped, Docker)
 
