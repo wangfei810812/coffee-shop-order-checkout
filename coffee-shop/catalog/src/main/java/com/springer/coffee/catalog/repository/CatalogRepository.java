@@ -1,5 +1,6 @@
 package com.springer.coffee.catalog.repository;
 
+import com.springer.coffee.catalog.domain.Category;
 import com.springer.coffee.catalog.domain.ComboOffer;
 import com.springer.coffee.catalog.domain.MenuItem;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,6 +21,20 @@ public class CatalogRepository {
 
     public CatalogRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * Menu sections keyed by id, in id order. Names are reference data owned by the
+     * database, so renaming a section is a data change rather than a code change.
+     */
+    public Map<String, Category> findAllCategories() {
+        Map<String, Category> out = new LinkedHashMap<>();
+        jdbc.query("SELECT id, name FROM category ORDER BY id",
+                rs -> {
+                    String id = rs.getString("id");
+                    out.put(id, new Category(id, rs.getString("name")));
+                });
+        return out;
     }
 
     /** Full current catalogue; used to build the pricing snapshot at order creation. */

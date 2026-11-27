@@ -62,6 +62,22 @@ class Phase4ApiTest {
     }
 
     @Test
+    void menuCategoryNamesComeFromTheDatabaseNotFromCode() throws Exception {
+        // Regression guard: the controller used to map category ids to names with a switch.
+        // Renaming the row must be visible immediately, with no code change or redeploy.
+        jdbc.update("UPDATE category SET name = 'Pastries' WHERE id = 'bakery'");
+        try {
+            mvc.perform(get("/api/v1/menu"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.categories[0].id").value("bakery"))
+                    .andExpect(jsonPath("$.categories[0].name").value("Pastries"))
+                    .andExpect(jsonPath("$.categories[1].name").value("Beverages"));
+        } finally {
+            jdbc.update("UPDATE category SET name = 'Bakery' WHERE id = 'bakery'");
+        }
+    }
+
+    @Test
     void createReturns201WithExactPricingAndCorrelationHeader() throws Exception {
         mvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-create-001")
