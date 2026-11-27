@@ -91,6 +91,11 @@ The server is local-profile only and binds to localhost. Override the port with
 `coffee.local.h2-tcp-port`, for example `--coffee.local.h2-tcp-port=9093`. It is a JVM-wide
 singleton, so the multiple Spring test contexts do not race for the same port.
 
+Starting it is best effort: if another local JVM already owns the port (a second IDE run, or
+`mvn verify` while you debug), startup logs a warning and continues. The app is never blocked
+by a debugging convenience — simply set `coffee.local.h2-tcp-port` to a free port when you
+need the inspection connection.
+
 ## Quick start (production-shaped, Docker)
 
 ```bash
