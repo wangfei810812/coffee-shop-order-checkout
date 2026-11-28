@@ -1,8 +1,8 @@
 package com.springer.coffee.app.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.springer.coffee.api.model.Receipt;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.orders.domain.Order;
@@ -23,14 +23,16 @@ public class ReceiptController {
 
     private final OrderRepository orders;
     private final ObjectMapper mapper;
+    private final ApiDtoMapper dtoMapper;
 
-    public ReceiptController(OrderRepository orders, ObjectMapper mapper) {
+    public ReceiptController(OrderRepository orders, ObjectMapper mapper, ApiDtoMapper dtoMapper) {
         this.orders = orders;
         this.mapper = mapper;
+        this.dtoMapper = dtoMapper;
     }
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<JsonNode> receipt(@PathVariable String orderId) {
+    public ResponseEntity<Receipt> receipt(@PathVariable String orderId) {
         UUID id;
         try {
             id = UUID.fromString(orderId);
@@ -54,6 +56,6 @@ public class ReceiptController {
         root.put("totalMinor", order.totalMinor());
         root.put("paidAt", order.paidAt().toString());
         root.set("lines", mapper.valueToTree(order.lines()));
-        return ResponseEntity.ok(root);
+        return ResponseEntity.ok(dtoMapper.toReceipt(root));
     }
 }

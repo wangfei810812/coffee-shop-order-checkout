@@ -10,7 +10,8 @@ Java 17 · Spring Boot 3.2.2 · PostgreSQL 15 (production target) · H2 PostgreS
 
 ```mermaid
 graph TD
-    APP[app<br/>HTTP adapters + wiring] --> CAT[catalog]
+    APP[app<br/>HTTP adapters + wiring] --> API[api<br/>generated DTOs]
+    APP --> CAT[catalog]
     APP --> ORD[orders]
     APP --> PAY[payment]
     APP --> OWN[owner]
@@ -24,6 +25,25 @@ graph TD
 ```
 
 Dependencies point downward only — no cycles. `common` is the shared kernel.
+
+### Contract-generated DTOs (`api` module)
+
+`contract/openapi.yaml` is the single source of truth for the wire format.
+`openapi-generator-maven-plugin` generates model classes into `api/target/generated-sources`
+at `generate-sources` time (models only — no API interfaces, no supporting files).
+Only `app` depends on `api`: the domain modules stay framework-free and never see DTOs.
+
+Two deliberate choices keep the shipped clients working without any change:
+
+- `OrderLine.name` and the deprecated `nameSnapshot` alias carry the same value;
+  `Order.version` is exposed as a deprecated field. Both are declared in the contract
+  as compatibility fields. `ApiDtoMapper` populates them when mapping domain → DTO.
+- `format: date-time` is mapped to `java.time.Instant` (not `OffsetDateTime`) so
+  serialisation stays byte-identical to the previous `Instant.toString()` output.
+
+`ApiDtoMapper` maps stored response snapshots and domain objects onto the generated
+DTOs. `ContractDtoCompatibilityTest` guards both aliases, the date format, and
+byte-identical idempotency replay. Regenerating DTOs never changes the JSON clients see.
 
 ## Quick start (no Docker required — local verification profile)
 

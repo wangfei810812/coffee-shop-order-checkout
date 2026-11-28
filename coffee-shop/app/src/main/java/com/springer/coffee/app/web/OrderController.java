@@ -2,9 +2,9 @@ package com.springer.coffee.app.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.springer.coffee.api.model.Order;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
-import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.orders.service.CreateOrderService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,15 +30,18 @@ public class OrderController {
     private final CreateOrderService createService;
     private final OrderRepository orders;
     private final ObjectMapper mapper;
+    private final ApiDtoMapper dtoMapper;
 
-    public OrderController(CreateOrderService createService, OrderRepository orders, ObjectMapper mapper) {
+    public OrderController(CreateOrderService createService, OrderRepository orders,
+                           ObjectMapper mapper, ApiDtoMapper dtoMapper) {
         this.createService = createService;
         this.orders = orders;
         this.mapper = mapper;
+        this.dtoMapper = dtoMapper;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<JsonNode> create(
+    public ResponseEntity<Order> create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
             HttpServletRequest request) throws IOException {
         if (idemKey == null || idemKey.isBlank()) {
@@ -48,16 +51,16 @@ public class OrderController {
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
         CreateOrderService.CreateResult result = createService.create(raw, idemKey, requestId);
         JsonNode body = mapper.readTree(result.orderJson());
-        return ResponseEntity.status(HttpStatus.CREATED).body(body);
+        return ResponseEntity.status(HttpStatus.CREATED).body(dtoMapper.toOrder(body));
     }
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<JsonNode> get(@PathVariable String orderId) {
+    public ResponseEntity<Order> get(@PathVariable String orderId) {
         UUID id = parseId(orderId);
-        Order order = orders.findById(id)
+        com.springer.coffee.orders.domain.Order order = orders.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
-        return ResponseEntity.ok(mapper.valueToTree(order));
+        return ResponseEntity.ok(dtoMapper.toOrder(mapper.valueToTree(order)));
     }
 
     private static UUID parseId(String raw) {

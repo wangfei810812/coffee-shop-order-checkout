@@ -3,6 +3,7 @@ package com.springer.coffee.app.web;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.springer.coffee.api.model.Menu;
 import com.springer.coffee.app.config.AppStartupProperties;
 import com.springer.coffee.catalog.domain.Category;
 import com.springer.coffee.catalog.domain.MenuItem;
@@ -21,15 +22,18 @@ public class MenuController {
     private final CatalogRepository catalog;
     private final AppStartupProperties properties;
     private final ObjectMapper mapper;
+    private final ApiDtoMapper dtoMapper;
 
-    public MenuController(CatalogRepository catalog, AppStartupProperties properties, ObjectMapper mapper) {
+    public MenuController(CatalogRepository catalog, AppStartupProperties properties,
+                          ObjectMapper mapper, ApiDtoMapper dtoMapper) {
         this.catalog = catalog;
         this.properties = properties;
         this.mapper = mapper;
+        this.dtoMapper = dtoMapper;
     }
 
     @GetMapping
-    public ObjectNode getMenu() {
+    public Menu getMenu() {
         ObjectNode root = mapper.createObjectNode();
         root.put("currency", properties.getCurrency());
 
@@ -76,6 +80,6 @@ public class MenuController {
             n.put("bundlePriceMinor", offer.bundlePriceMinor());
             n.put("active", offer.active());
         });
-        return root;
+        return dtoMapper.toMenu(root);
     }
 }
