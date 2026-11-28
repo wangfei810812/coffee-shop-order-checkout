@@ -190,7 +190,7 @@ no `com.springer.coffee.(api|catalog|orders).domain.*` fully qualified names rem
 
 ## 12. Strict reference-contract conformance (2026-11-28)
 
-Review against the task inputs (`docs/openapi-draft.yaml`, `docs/reference_fixtures.json`)
+Review against the task inputs (`docs/reqs/openapi-draft.yaml`, `docs/reqs/reference_fixtures.json`)
 found that the two deprecated fields added during the codegen pass — `OrderLine.nameSnapshot`
 and `Order.version` — were **not required by the task**: neither appears in the supplied
 contract or fixtures. They existed only because an early hand-written response exposed the
@@ -199,13 +199,13 @@ Since the task says deviations must be documented and the assignment permits ext
 with an explanation, the unnecessary deviation was removed.
 
 `coffee-shop/contract/openapi.yaml` is now byte-for-byte identical to
-`docs/openapi-draft.yaml`. DTOs were regenerated (13 `Api*` models, still with
+`docs/reqs/openapi-draft.yaml`. DTOs were regenerated (13 `Api*` models, still with
 `modelNamePrefix=Api`); `ApiMapper` maps the domain's internal `PricedLine.nameSnapshot` to
 the contract's `OrderLine.name` and no longer emits either extra field.
 
 | Check | Result |
 |---|---|
-| `contract/openapi.yaml` vs `docs/openapi-draft.yaml` | no diff |
+| `contract/openapi.yaml` vs `docs/reqs/openapi-draft.yaml` | no diff |
 | Live create response field set | exactly the fixture field set: order keys `id, orderNumber, customerName, status, currency, lines, subtotalMinor, discountMinor, totalMinor, createdAt, paidAt`; line keys `itemId, name, unitPriceMinor, quantity, lineTotalMinor` |
 | `mvn -q verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** (deduplicated count) |
 | `ContractDtoCompatibilityTest` | now asserts strict shape: no `nameSnapshot`/`version`, `Instant.toString()` dates, byte-identical replay |

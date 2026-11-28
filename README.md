@@ -16,7 +16,7 @@ state machine, invariants, ADRs, oracle register) were written **before** the co
 | [`coffee-shop/`](coffee-shop/README.md) | The deliverable: Maven multi-module service, OpenAPI contract, tests, engineering docs |
 | [`customer-demo/`](customer-demo/README.md) | Zero-dependency browser demo of the customer flow, proxies to the real API (port 3000) |
 | [`owner-demo/`](owner-demo/README.md) | Owner console demo, honest about which parts are simulated (port 3001) |
-| [`docs/`](docs/) | The task-supplied specification, OpenAPI draft and fixtures, plus the `phase0/` design set |
+| [`docs/`](docs/) | `reqs/` — the task-supplied specification, assignment, OpenAPI draft and fixtures; `phase0/` — the contract-first design set written before the code |
 
 ## Run it
 

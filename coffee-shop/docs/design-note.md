@@ -72,7 +72,7 @@ object — an `Entity` suffix would assert a persistence layer that does not exi
 `ApiError` schema is mapped explicitly so the prefix does not become `ApiApiError`.
 
 The supplied contract is used verbatim: `contract/openapi.yaml` is identical to
-`docs/openapi-draft.yaml`, so the wire format matches `docs/reference_fixtures.json` exactly.
+`docs/reqs/openapi-draft.yaml`, so the wire format matches `docs/reqs/reference_fixtures.json` exactly.
 The domain's internal `PricedLine.nameSnapshot` is mapped to the contract's `OrderLine.name`
 via an explicit `@Mapping`; the optimistic-lock version stays internal and is not exposed as
 a wire field. `format: date-time` maps to `java.time.Instant`, not `OffsetDateTime`, so

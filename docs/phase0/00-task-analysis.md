@@ -1,7 +1,7 @@
 # Coffee Shop 高级后端任务：需求解读与实现规划
 
 > 范围说明：本文只做需求解读、边界分析与实现步骤规划，**不含任何代码实现**。
-> 依据文件：`01_Shared_Coffee_Shop_Specification_v1_1.docx`、`04_Backend_Engineer_Senior_Assignment.docx`、`openapi-draft.yaml`、`reference_fixtures.json`（均为原文提取，权威层级：共享规范 > 角色任务书 > OpenAPI > fixtures 示例）。
+> 依据文件：`docs/reqs/01_Shared_Coffee_Shop_Specification_v1_1.docx`、`docs/reqs/04_Backend_Engineer_Senior_Assignment.docx`、`docs/reqs/openapi-draft.yaml`、`docs/reqs/reference_fixtures.json`（均为原文提取，权威层级：共享规范 > 角色任务书 > OpenAPI > fixtures 示例）。
 
 ---
 

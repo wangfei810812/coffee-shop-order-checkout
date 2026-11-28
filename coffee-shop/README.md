@@ -38,8 +38,8 @@ web layer can import both a DTO and its same-named domain record by short name �
 qualified names and no `Entity` suffix on the domain model. The `ApiError` schema has a
 `modelNameMappings` entry to avoid the double prefix `ApiApiError`.
 
-`contract/openapi.yaml` is kept identical to the task-supplied `docs/openapi-draft.yaml`;
-the wire format matches `docs/reference_fixtures.json` exactly — no extra `nameSnapshot` or
+`contract/openapi.yaml` is kept identical to the task-supplied `docs/reqs/openapi-draft.yaml`;
+the wire format matches `docs/reqs/reference_fixtures.json` exactly — no extra `nameSnapshot` or
 `version` fields. The domain's internal `PricedLine.nameSnapshot` maps to the contract's
 `OrderLine.name`, and the optimistic-lock version stays internal.
 

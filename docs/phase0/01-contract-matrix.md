@@ -14,10 +14,10 @@
 
 | 层级 | 文件 | 作用 |
 |---|---|---|
-| 1（最高） | `01_Shared_Coffee_Shop_Specification_v1_1.docx` | 规范性业务规则，规则 1–8 为硬约束 |
-| 2 | `04_Backend_Engineer_Senior_Assignment.docx` | 本次角色范围、必备 API、八条最小验收、提交物 |
-| 3 | `openapi-draft.yaml` | HTTP 码、schema、参数约束、示例 |
-| 4 | `reference_fixtures.json` | 示例值与错误码文案；**样例不构成唯一性/必填证明** |
+| 1（最高） | `docs/reqs/01_Shared_Coffee_Shop_Specification_v1_1.docx` | 规范性业务规则，规则 1–8 为硬约束 |
+| 2 | `docs/reqs/04_Backend_Engineer_Senior_Assignment.docx` | 本次角色范围、必备 API、八条最小验收、提交物 |
+| 3 | `docs/reqs/openapi-draft.yaml` | HTTP 码、schema、参数约束、示例 |
+| 4 | `docs/reqs/reference_fixtures.json` | 示例值与错误码文案；**样例不构成唯一性/必填证明** |
 
 冲突处理：层级高者胜；层级低者只能补充不能篡改。所有偏离 OpenAPI 的地方必须在此登记并写入 README。
 
