@@ -1,8 +1,10 @@
 package com.springer.coffee.app;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.springer.coffee.app.web.ApiExceptionHandler;
 import com.springer.coffee.app.web.CorrelationIdFilter;
 import com.springer.coffee.app.web.RequestLoggingFilter;
 import com.springer.coffee.common.logging.MdcContext;
@@ -94,6 +96,27 @@ class LoggingIntegrationTest {
                     .containsEntry("idemScope", "CREATE")
                     .containsEntry("idemKey", "log-create-001");
         });
+    }
+
+    /**
+     * An unparsable path variable is converted by Spring's conversion service before the
+     * controller runs, so it must be handled as a request-validation failure — not fall through to
+     * the generic ErrorResponse branch (which would still answer 400 but would log the wrong
+     * reason) and not become a 500 with a stack trace.
+     */
+    @Test
+    void unparsablePathIdIsLoggedAsTypeMismatch() throws Exception {
+        ListAppender<ILoggingEvent> appender = attach(ApiExceptionHandler.class);
+
+        mockMvc.perform(get("/api/v1/orders/not-a-uuid"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(appender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("api_path_variable_mismatch", "variable=orderId", "requiredType=UUID"));
+        assertThat(appender.list).allSatisfy(event -> assertThat(event.getLevel())
+                .isNotEqualTo(Level.ERROR));
+        assertThat(appender.list).noneSatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("api_framework_rejected"));
     }
 
     @Test

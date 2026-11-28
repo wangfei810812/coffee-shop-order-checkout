@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +45,22 @@ public class ApiExceptionHandler {
             IllegalArgumentException.class})
     public ResponseEntity<Map<String, Object>> handleValidation(Exception e) {
         log.info("api_validation_failed type={}", e.getClass().getSimpleName());
+        return response(400, ApiErrorCode.VALIDATION_ERROR.code(),
+                ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
+    }
+
+    /**
+     * A path variable that does not convert to its declared type is a malformed request, not a
+     * server fault: {@code /api/v1/orders/not-a-uuid} is the client's mistake, and the conversion
+     * failure is raised before any controller method runs. Only the parameter name and the type it
+     * failed to become are logged — the raw value is client input.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handlePathTypeMismatch(
+            MethodArgumentTypeMismatchException e) {
+        Class<?> requiredType = e.getRequiredType();
+        log.info("api_path_variable_mismatch variable={} requiredType={}",
+                e.getName(), requiredType == null ? "unknown" : requiredType.getSimpleName());
         return response(400, ApiErrorCode.VALIDATION_ERROR.code(),
                 ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
     }

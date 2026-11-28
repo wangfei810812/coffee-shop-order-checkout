@@ -35,15 +35,14 @@ public class PaymentController {
     @PostMapping(value = "/{orderId}/payments/mock",
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiPaymentResult> pay(
-            @PathVariable String orderId,
+            @PathVariable UUID orderId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
             @Valid @RequestBody ApiMockPaymentRequest dto) {
         if (idemKey == null || idemKey.isBlank()) {
             throw ApiException.validation("Idempotency-Key header is required");
         }
-        UUID id = OrderIds.parse(orderId);
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        PaymentService.PayResult result = paymentService.pay(id, dto, idemKey, requestId);
+        PaymentService.PayResult result = paymentService.pay(orderId, dto, idemKey, requestId);
         return ResponseEntity.status(result.status())
                 .body(apiMapper.toPaymentResult(result.outcome(), result.order()));
     }

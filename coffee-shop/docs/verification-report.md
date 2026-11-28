@@ -3,7 +3,7 @@
 Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 3.9.9 / Windows 11.
 
 > Each numbered section records the figures observed at that time, so counts differ between
-> sections. The current state is the last section: **89 tests, 0 failures, 0 errors, 1 skipped**.
+> sections. The current state is the last section: **90 tests, 0 failures, 0 errors, 1 skipped**.
 
 ## 1. Command results
 
@@ -403,7 +403,7 @@ Two leftovers the §19 naming pass surfaced by reading, not by a failing test:
 
 | Finding | Evidence | Fix |
 |---|---|---|
-| one `{orderId}` parser written three times | `OrderController` had a private `parseId`; `PaymentController` and `ReceiptController` each inlined their own `UUID.fromString` try/catch with a copy of the same message | one package-private `OrderIds.parse(raw)` in `app/web`; all three call sites now go through it, so a fourth endpoint cannot invent a different status or message |
+| one `{orderId}` parser written three times | `OrderController` had a private `parseId`; `PaymentController` and `ReceiptController` each inlined their own `UUID.fromString` try/catch with a copy of the same message | one package-private `OrderIds.parse(raw)` in `app/web`; all three call sites now go through it, so a fourth endpoint cannot invent a different status or message. **Superseded by §22**: that helper was itself removed — the conversion belongs to Spring, not to a utility class |
 | catch that only rethrows | `IdempotencyStore.insert` wrapped its single `jdbcTemplate.update` in `try { … } catch (DuplicateKeyException e) { throw e; }` | the catch is gone and the javadoc states the actual contract: the `UNIQUE(scope, idem_key)` violation propagates unwrapped for the caller to resolve as replay or conflict |
 
 The extraction was not behaviour-preserving by accident — it is now pinned. Previously the only
@@ -470,3 +470,52 @@ same `payloadCanonicalizer.hash(objectMapper.valueToTree(dto))`.
 |---|---|
 | `mvn -q clean verify` | EXIT 0 — **89 tests, 0 failures, 0 errors, 1 skipped** |
 | `Phase5OracleE2ETest` | 13 → 15 tests, both additions asserting persisted state through the independent JdbcTemplate path |
+
+## 22. Removing the `OrderIds` helper instead of naming it (2026-11-28)
+
+Review comment: `com.springer.coffee.app.web.OrderIds` is a helper class — the name is off and the
+location is wrong. Both observations point at the same conclusion: the class should not exist.
+
+Why the name could not be fixed by renaming. `OrderIds` is the classic static-utility shape — plural
+noun, private constructor, one static method — so the name describes neither a collaborator nor a
+value; it describes "a place where order-id code lives". A reader meeting `OrderIds.parse(raw)` at a
+call site learns nothing about what it returns, and adding a second method (`format`, `isValid`)
+would make the name worse, not better. `OrderIdParser` in an `app/web/support` sub-package would
+have been tidier but would still be a hand-written wrapper around one JDK call.
+
+The real defect was duplicating a framework responsibility. Parsing a path variable into its
+declared type is what Spring's conversion service does; `StringToUUIDConverter` is registered in
+`DefaultConversionService` by default, and a failed conversion raises
+`MethodArgumentTypeMismatchException`, which implements `ErrorResponse` with status 400. Declaring
+`@PathVariable UUID orderId` therefore makes the helper unnecessary, and puts path-variable
+conversion in the same layer as `@Valid @RequestBody` binding — the principle §16 and §17 settled.
+
+| Change | Detail |
+|---|---|
+| deleted | `app/web/OrderIds.java` — the only three call sites were in `OrderController`, `PaymentController`, `ReceiptController` |
+| controllers | `get(@PathVariable UUID orderId)`, `pay(@PathVariable UUID orderId, …)`, `receipt(@PathVariable UUID orderId)`; the local `UUID id = …` variables are gone, so the id reaches the repository and the service directly |
+| handler | `ApiExceptionHandler.handlePathTypeMismatch` maps `MethodArgumentTypeMismatchException` to `400 VALIDATION_ERROR` and logs `api_path_variable_mismatch variable=orderId requiredType=UUID` — the parameter name and target type only, never the submitted value |
+
+Why an explicit handler rather than letting it fall into `handleUnexpected`'s `ErrorResponse` branch:
+the generic branch already produces the correct 400, but it logs `api_framework_rejected`, which is
+the line used for a wrong `Content-Type` and for unsupported methods. Folding a bad path variable
+into it would lose the distinction between "this body or verb is not supported" and "this one
+segment is not the type the route declares".
+
+One deliberate behaviour shift: a malformed id is now rejected while arguments are resolved, so it
+precedes the `Idempotency-Key` presence check and body validation. Status and `code` are unchanged
+(400 `VALIDATION_ERROR`); the human-readable `message` is now the contract's generic text instead of
+the helper's `orderId must be a UUID`, which no test or client contract asserted.
+
+The removal is pinned by log semantics, not just by status — otherwise reverting to a hand-written
+parser would keep every response identical and nothing would fail:
+
+| Gap | Test |
+|---|---|
+| is the type-mismatch branch actually taken? | `LoggingIntegrationTest.unparsablePathIdIsLoggedAsTypeMismatch`: `GET /api/v1/orders/not-a-uuid` → 400, the advice logs `api_path_variable_mismatch variable=orderId requiredType=UUID`, no event reaches `ERROR`, and `api_framework_rejected` never appears |
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **90 tests, 0 failures, 0 errors, 1 skipped** |
+| Wire contract | unchanged — same 400 `VALIDATION_ERROR` on all three endpoints, `malformedOrderIdIs400OnEveryEndpoint` still green |
+| Net code | one class and three parse call sites fewer; no utility class put in its place |

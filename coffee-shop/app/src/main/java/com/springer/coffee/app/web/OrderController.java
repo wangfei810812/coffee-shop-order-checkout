@@ -54,9 +54,8 @@ public class OrderController {
     }
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiOrder> get(@PathVariable String orderId) {
-        UUID id = OrderIds.parse(orderId);
-        Order order = orderRepository.findById(id)
+    public ResponseEntity<ApiOrder> get(@PathVariable UUID orderId) {
+        Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
         return ResponseEntity.ok(apiMapper.toOrder(order));

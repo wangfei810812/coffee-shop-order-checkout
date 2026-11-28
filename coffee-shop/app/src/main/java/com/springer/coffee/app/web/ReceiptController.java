@@ -28,9 +28,8 @@ public class ReceiptController {
     }
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiReceipt> receipt(@PathVariable String orderId) {
-        UUID id = OrderIds.parse(orderId);
-        Order order = orderRepository.findById(id)
+    public ResponseEntity<ApiReceipt> receipt(@PathVariable UUID orderId) {
+        Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
         if (!order.isPaid()) {
