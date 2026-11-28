@@ -3,7 +3,7 @@
 Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 3.9.9 / Windows 11.
 
 > Each numbered section records the figures observed at that time, so counts differ between
-> sections. The current state is the last section: **86 tests, 0 failures, 0 errors, 1 skipped**.
+> sections. The current state is the last section: **87 tests, 0 failures, 0 errors, 1 skipped**.
 
 ## 1. Command results
 
@@ -396,3 +396,25 @@ Deliberate non-changes:
 | `mvn -q clean verify` | EXIT 0 — **86 tests, 0 failures, 0 errors, 1 skipped**; no assertion or expected value touched |
 | Diff shape | 23 Java files, equal insert/delete counts, no non-rename line |
 | Wire contract | unchanged — no JSON field, URL, SQL statement or hash input affected |
+
+## 20. Duplicated path-id parsing and a dead catch (2026-11-28)
+
+Two leftovers the §19 naming pass surfaced by reading, not by a failing test:
+
+| Finding | Evidence | Fix |
+|---|---|---|
+| one `{orderId}` parser written three times | `OrderController` had a private `parseId`; `PaymentController` and `ReceiptController` each inlined their own `UUID.fromString` try/catch with a copy of the same message | one package-private `OrderIds.parse(raw)` in `app/web`; all three call sites now go through it, so a fourth endpoint cannot invent a different status or message |
+| catch that only rethrows | `IdempotencyStore.insert` wrapped its single `jdbcTemplate.update` in `try { … } catch (DuplicateKeyException e) { throw e; }` | the catch is gone and the javadoc states the actual contract: the `UNIQUE(scope, idem_key)` violation propagates unwrapped for the caller to resolve as replay or conflict |
+
+The extraction was not behaviour-preserving by accident — it is now pinned. Previously the only
+malformed-id path covered was `ORDER_NOT_FOUND` with a *well-formed* UUID, so nothing would have
+failed if one controller had drifted to a 500 or a different code:
+
+| Gap | Test |
+|---|---|
+| non-UUID `orderId` on GET, POST payment and GET receipt | `Phase4ApiTest.malformedOrderIdIs400OnEveryEndpoint`: three 400 `VALIDATION_ERROR` responses plus zero `PAY` records, so a rejected path leaves no idempotency residue |
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **87 tests, 0 failures, 0 errors, 1 skipped** |
+| Wire contract | unchanged — same 400/`VALIDATION_ERROR` envelope the single-controller version already produced |

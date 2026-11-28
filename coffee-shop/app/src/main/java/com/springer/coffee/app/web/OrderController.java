@@ -55,18 +55,10 @@ public class OrderController {
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiOrder> get(@PathVariable String orderId) {
-        UUID id = parseId(orderId);
+        UUID id = OrderIds.parse(orderId);
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
         return ResponseEntity.ok(apiMapper.toOrder(order));
-    }
-
-    private static UUID parseId(String raw) {
-        try {
-            return UUID.fromString(raw);
-        } catch (IllegalArgumentException e) {
-            throw ApiException.validation("orderId must be a UUID");
-        }
     }
 }

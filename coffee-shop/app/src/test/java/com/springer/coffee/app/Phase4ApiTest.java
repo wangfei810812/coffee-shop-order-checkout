@@ -320,6 +320,32 @@ class Phase4ApiTest {
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
     }
 
+    /**
+     * The three endpoints that take {@code {orderId}} now share one parser, so a malformed id
+     * must produce the same 400 on all of them rather than differ per controller. The PAY
+     * assertion also proves the rejected path writes no idempotency record.
+     */
+    @Test
+    void malformedOrderIdIs400OnEveryEndpoint() throws Exception {
+        String badId = "not-a-uuid";
+        mockMvc.perform(get("/api/v1/orders/" + badId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(post("/api/v1/orders/" + badId + "/payments/mock")
+                        .header("Idempotency-Key", "bad-id-pay-001")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"APPROVE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(get("/api/v1/orders/" + badId + "/receipt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_record WHERE scope='PAY'", Integer.class)).isZero();
+    }
+
     @Test
     void ownerEndpointRequiresAuthWithChallengeHeader() throws Exception {
         mockMvc.perform(get("/api/v1/owner/orders"))

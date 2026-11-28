@@ -1,7 +1,6 @@
 package com.springer.coffee.orders.repository;
 
 import com.springer.coffee.common.error.ApiException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -54,19 +53,17 @@ public class IdempotencyStore {
     }
 
     /**
-     * Inserts the success record. Throws DuplicateKeyException on a concurrent winner;
-     * the caller resolves that by re-reading and comparing hashes (replay vs conflict).
+     * Inserts the success record. A concurrent winner surfaces as
+     * {@code DuplicateKeyException} from the UNIQUE(scope, idem_key) constraint; the caller
+     * resolves that by re-reading and comparing hashes (replay vs conflict), so the exception
+     * is deliberately propagated unwrapped.
      */
     public void insert(String scope, String key, String payloadHash, String resourceId,
                        int responseStatus, String responseSnapshot, String requestId) {
-        try {
-            jdbcTemplate.update("INSERT INTO idempotency_record (scope, idem_key, payload_hash, resource_id, "
-                            + "response_status, response_snapshot, request_id, created_at) "
-                            + "VALUES (?,?,?,?,?,?,?,?)",
-                    scope, key, payloadHash, resourceId, responseStatus,
-                    responseSnapshot, requestId, Timestamp.from(Instant.now()));
-        } catch (DuplicateKeyException e) {
-            throw e;
-        }
+        jdbcTemplate.update("INSERT INTO idempotency_record (scope, idem_key, payload_hash, resource_id, "
+                        + "response_status, response_snapshot, request_id, created_at) "
+                        + "VALUES (?,?,?,?,?,?,?,?)",
+                scope, key, payloadHash, resourceId, responseStatus,
+                responseSnapshot, requestId, Timestamp.from(Instant.now()));
     }
 }

@@ -41,12 +41,7 @@ public class PaymentController {
         if (idemKey == null || idemKey.isBlank()) {
             throw ApiException.validation("Idempotency-Key header is required");
         }
-        UUID id;
-        try {
-            id = UUID.fromString(orderId);
-        } catch (IllegalArgumentException e) {
-            throw ApiException.validation("orderId must be a UUID");
-        }
+        UUID id = OrderIds.parse(orderId);
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
         PaymentService.PayResult result = paymentService.pay(id, dto, idemKey, requestId);
         return ResponseEntity.status(result.status())

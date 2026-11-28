@@ -29,12 +29,7 @@ public class ReceiptController {
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiReceipt> receipt(@PathVariable String orderId) {
-        UUID id;
-        try {
-            id = UUID.fromString(orderId);
-        } catch (IllegalArgumentException e) {
-            throw ApiException.validation("orderId must be a UUID");
-        }
+        UUID id = OrderIds.parse(orderId);
         Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));

@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>86 tests + demo smokes]
+    A --> V[Verification<br/>87 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -147,7 +147,7 @@ mechanism moved from an explicit path list to the generated model.
 The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
 it contains only generated models, no web adapter.
 
-**Validation.** `mvn verify`: 86 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Validation.** `mvn verify`: 87 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
 confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:
