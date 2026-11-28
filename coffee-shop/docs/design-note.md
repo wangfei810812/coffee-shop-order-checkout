@@ -71,15 +71,13 @@ immutable records mapped by `JdbcTemplate`, not JPA entities, and `PricedLine` i
 object — an `Entity` suffix would assert a persistence layer that does not exist. The
 `ApiError` schema is mapped explicitly so the prefix does not become `ApiApiError`.
 
-Two details make this safe for the already-shipped demo clients:
-
-- The contract now declares `OrderLine.nameSnapshot` and `Order.version` as deprecated
-  compatibility fields. The implementation had always emitted them and both demo clients
-  read them — the contract was the inaccurate artefact, not the code. `ApiMapper` sets
-  `name` and `nameSnapshot` from the same `PricedLine.nameSnapshot` via an explicit
-  `@Mapping`; `version` maps from the domain's optimistic-lock field.
-- `format: date-time` maps to `java.time.Instant`, not `OffsetDateTime`, so serialisation
-  stays byte-identical to the old `Instant.toString()` output (`write-dates-as-timestamps: false`).
+The supplied contract is used verbatim: `contract/openapi.yaml` is identical to
+`docs/openapi-draft.yaml`, so the wire format matches `docs/reference_fixtures.json` exactly.
+The domain's internal `PricedLine.nameSnapshot` is mapped to the contract's `OrderLine.name`
+via an explicit `@Mapping`; the optimistic-lock version stays internal and is not exposed as
+a wire field. `format: date-time` maps to `java.time.Instant`, not `OffsetDateTime`, so
+serialisation stays byte-identical to the old `Instant.toString()` output
+(`write-dates-as-timestamps: false`).
 
 ```mermaid
 flowchart LR

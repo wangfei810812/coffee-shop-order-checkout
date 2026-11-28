@@ -133,15 +133,15 @@ The `api` module now generates 13 model classes from `contract/openapi.yaml` at
 | Check | Result |
 |---|---|
 | `mvn -q clean verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
-| `ContractDtoCompatibilityTest` | PASS — `name`/`nameSnapshot` aliases, `Order.version`, `Instant.toString()` wire format, byte-identical idempotency replay |
+| `ContractDtoCompatibilityTest` | PASS — `Instant.toString()` wire format, byte-identical idempotency replay (field-shape assertions later tightened in §12) |
 | Live create/pay/receipt/owner JSON on `local` profile | all fields present; `paidAt` serialised as ISO-8601 `Instant`; `paidAt: null` before payment |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
 | `owner-demo/scripts/smoke.mjs` | 42/42 checks, including the two real upstream proxies, zero client file changes |
 
 The counts in §1 and §4 above are the historical Phase 5 / PostgreSQL-run figures and are left
-unchanged. The compatibility fields (`OrderLine.nameSnapshot`, `Order.version`) were added to
-the contract because the implementation had always emitted them and the demo clients depend
-on them; regenerating DTOs no longer changes the JSON clients see.
+unchanged. The compatibility fields (`OrderLine.nameSnapshot`, `Order.version`) mentioned in
+the original codegen pass were later removed so the submitted contract matches the supplied
+draft exactly; see §12.
 
 > Counting note: sum the reports exactly once with
 > `find . -path '*/surefire-reports/*.txt' -exec grep -h 'Tests run:' {} +`.
@@ -161,8 +161,8 @@ replay deserialises the snapshot and routes it through the same mapper.
 | Check | Result |
 |---|---|
 | `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (unchanged from §9) |
-| Generated `ApiMapperImpl` | `name`/`nameSnapshot` both set from `nameSnapshot`; `version`, enums, nested lines and `Instant` all mapped; no `JsonNode` in source |
-| Live HTTP create replay (same key) | byte-identical responses, `name` + `nameSnapshot` both present |
+| Generated `ApiMapperImpl` | `name` mapped from internal `nameSnapshot`; enums, nested lines and `Instant` mapped; no `JsonNode` in source (field set later tightened in §12) |
+| Live HTTP create replay (same key) | byte-identical responses (field set later tightened in §12) |
 | Live HTTP pay replay (same key) | byte-identical responses, `outcome=APPROVED`, `paidAt` ISO-8601 |
 | Receipt | 2 lines, `paidAt=2026-11-28T05:03:57.431253Z` (Instant format preserved) |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
@@ -181,6 +181,30 @@ no `com.springer.coffee.(api|catalog|orders).domain.*` fully qualified names rem
 | Check | Result |
 |---|---|
 | `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (same deduplicated count as §10) |
-| Generated `ApiMapperImpl` | still sets `name` and `nameSnapshot` from `nameSnapshot`, maps `version`, nested lines and enums |
-| `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
+| Generated `ApiMapperImpl` | maps `name` from the internal `nameSnapshot`, plus nested lines and enums (field set tightened in §12) |
+| `customer-demo/scripts/smoke.mjs` | 27/27 checks at the time; client fields adjusted in §12 |
 | `owner-demo/scripts/smoke.mjs` | 42/42 checks, zero client file changes |
+
+## 12. Strict reference-contract conformance (2026-11-28)
+
+Review against the task inputs (`docs/openapi-draft.yaml`, `docs/reference_fixtures.json`)
+found that the two deprecated fields added during the codegen pass — `OrderLine.nameSnapshot`
+and `Order.version` — were **not required by the task**: neither appears in the supplied
+contract or fixtures. They existed only because an early hand-written response exposed the
+domain field `PricedLine.nameSnapshot`, and the demo bundles were later adapted to read it.
+Since the task says deviations must be documented and the assignment permits extensions only
+with an explanation, the unnecessary deviation was removed.
+
+`coffee-shop/contract/openapi.yaml` is now byte-for-byte identical to
+`docs/openapi-draft.yaml`. DTOs were regenerated (13 `Api*` models, still with
+`modelNamePrefix=Api`); `ApiMapper` maps the domain's internal `PricedLine.nameSnapshot` to
+the contract's `OrderLine.name` and no longer emits either extra field.
+
+| Check | Result |
+|---|---|
+| `contract/openapi.yaml` vs `docs/openapi-draft.yaml` | no diff |
+| Live create response field set | exactly the fixture field set: order keys `id, orderNumber, customerName, status, currency, lines, subtotalMinor, discountMinor, totalMinor, createdAt, paidAt`; line keys `itemId, name, unitPriceMinor, quantity, lineTotalMinor` |
+| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (deduplicated count) |
+| `ContractDtoCompatibilityTest` | now asserts strict shape: no `nameSnapshot`/`version`, `Instant.toString()` dates, byte-identical replay |
+| `customer-demo/scripts/smoke.mjs` | 27/27; reads `name`, uses `status`/`paidAt` for the absorbing-state check |
+| `owner-demo/scripts/smoke.mjs` | 42/42; real-order Version display removed, simulated catalog version unchanged |

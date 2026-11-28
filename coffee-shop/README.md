@@ -38,13 +38,13 @@ web layer can import both a DTO and its same-named domain record by short name �
 qualified names and no `Entity` suffix on the domain model. The `ApiError` schema has a
 `modelNameMappings` entry to avoid the double prefix `ApiApiError`.
 
-Two deliberate choices keep the shipped clients working without any change:
+`contract/openapi.yaml` is kept identical to the task-supplied `docs/openapi-draft.yaml`;
+the wire format matches `docs/reference_fixtures.json` exactly — no extra `nameSnapshot` or
+`version` fields. The domain's internal `PricedLine.nameSnapshot` maps to the contract's
+`OrderLine.name`, and the optimistic-lock version stays internal.
 
-- `OrderLine.name` and the deprecated `nameSnapshot` alias carry the same value;
-  `Order.version` is exposed as a deprecated field. Both are declared in the contract
-  as compatibility fields. `ApiMapper` populates them when mapping domain → DTO.
-- `format: date-time` is mapped to `java.time.Instant` (not `OffsetDateTime`) so
-  serialisation stays byte-identical to the previous `Instant.toString()` output.
+`format: date-time` is mapped to `java.time.Instant` (not `OffsetDateTime`) so serialisation
+stays byte-identical to the previous `Instant.toString()` output.
 
 `ApiMapper` is a MapStruct interface: its implementation is generated at compile time from
 typed domain records/objects, so there is no hand-written `JsonNode` traversal and a new
