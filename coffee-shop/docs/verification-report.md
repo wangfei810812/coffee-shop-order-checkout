@@ -132,7 +132,7 @@ The `api` module now generates 13 model classes from `contract/openapi.yaml` at
 
 | Check | Result |
 |---|---|
-| `mvn -q clean verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
+| `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
 | `ContractDtoCompatibilityTest` | PASS — `Instant.toString()` wire format, byte-identical idempotency replay (field-shape assertions later tightened in §12) |
 | Live create/pay/receipt/owner JSON on `local` profile | all fields present; `paidAt` serialised as ISO-8601 `Instant`; `paidAt: null` before payment |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
@@ -160,7 +160,7 @@ replay deserialises the snapshot and routes it through the same mapper.
 
 | Check | Result |
 |---|---|
-| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (unchanged from §9) |
+| `mvn -q verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** (unchanged from §9) |
 | Generated `ApiMapperImpl` | `name` mapped from internal `nameSnapshot`; enums, nested lines and `Instant` mapped; no `JsonNode` in source (field set later tightened in §12) |
 | Live HTTP create replay (same key) | byte-identical responses (field set later tightened in §12) |
 | Live HTTP pay replay (same key) | byte-identical responses, `outcome=APPROVED`, `paidAt` ISO-8601 |
@@ -180,7 +180,7 @@ no `com.springer.coffee.(api|catalog|orders).domain.*` fully qualified names rem
 
 | Check | Result |
 |---|---|
-| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (same deduplicated count as §10) |
+| `mvn -q verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** (same deduplicated count as §10) |
 | Generated `ApiMapperImpl` | maps `name` from the internal `nameSnapshot`, plus nested lines and enums (field set tightened in §12) |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks at the time; client fields adjusted in §12 |
 | `owner-demo/scripts/smoke.mjs` | 42/42 checks, zero client file changes |
@@ -204,7 +204,32 @@ the contract's `OrderLine.name` and no longer emits either extra field.
 |---|---|
 | `contract/openapi.yaml` vs `docs/openapi-draft.yaml` | no diff |
 | Live create response field set | exactly the fixture field set: order keys `id, orderNumber, customerName, status, currency, lines, subtotalMinor, discountMinor, totalMinor, createdAt, paidAt`; line keys `itemId, name, unitPriceMinor, quantity, lineTotalMinor` |
-| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (deduplicated count) |
+| `mvn -q verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** (deduplicated count) |
 | `ContractDtoCompatibilityTest` | now asserts strict shape: no `nameSnapshot`/`version`, `Instant.toString()` dates, byte-identical replay |
 | `customer-demo/scripts/smoke.mjs` | 27/27; reads `name`, uses `status`/`paidAt` for the absorbing-state check |
 | `owner-demo/scripts/smoke.mjs` | 42/42; real-order Version display removed, simulated catalog version unchanged |
+
+## 13. Request-side constraints moved to generated DTOs (2026-11-28)
+
+| Check | Result |
+|---|---|
+| `useBeanValidation=true` in `api/pom.xml` | generated `ApiCreateOrderRequest` carries `@NotNull @Size`, `ApiCreateOrderRequestItemsInner` carries `@NotNull @Min @Max`; `ApiMockPaymentRequest` carries `@NotNull` plus the generated enum |
+| Service boundary | `CreateOrderService` / `PaymentService` bind raw bytes to the generated DTO and call `Validator.validate(...)`; the hand-written `quantity: 1..20`, `customerName: 1..80`, required-field and outcome literals are gone |
+| `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped**; two new `Phase4ApiTest` cases lock the contract constraints and invalid payment outcome to 400 |
+| Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |
+
+## 14. Schema whitelist for semantic idempotency (2026-11-28)
+
+phase0/05 step 5 requires undeclared fields to be excluded from the idempotency hash.
+`CanonicalizationSchema` declares per-endpoint dot-separated paths; `PayloadCanonicalizer`
+prunes anything outside them (logging `canonicalization_unknown_field_ignored`) before NFC
+normalization, key sorting, cart-line sorting and hashing. `CREATE` keeps `customerName`,
+`items`, `items.itemId`, `items.quantity`; `PAY` keeps `outcome`.
+
+| Check | Result |
+|---|---|
+| `PayloadCanonicalizerTest` | 14 tests, including undeclared top-level and nested fields ignored, different extra values → same hash, an extra decimal field not validated, the PAY whitelist, `null` vs missing still distinct, and an NFC-normalized key still matching the whitelist |
+| `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` | same key, first body with `clientTrace`/`note`, then a retry with different extra values and reordered known fields → two 201s, byte-identical bodies, one order, one `CREATE` idempotency record |
+| Warning log | `canonicalization_unknown_field_ignored path=clientTrace` and `path=items.note` observed with the request id in MDC |
+| `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
+| Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |

@@ -1,9 +1,11 @@
 package com.springer.coffee.payment.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.springer.coffee.api.model.ApiMockPaymentRequest;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.common.error.ApiErrorCode;
+import com.springer.coffee.common.idempotency.CanonicalizationSchema;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
 import com.springer.coffee.common.logging.MdcContext;
 import com.springer.coffee.common.logging.MdcKeys;
@@ -12,6 +14,8 @@ import com.springer.coffee.orders.repository.IdempotencyStore;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.payment.domain.PaymentOutcome;
 import com.springer.coffee.payment.domain.PaymentStateMachine;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -46,11 +51,15 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
+    /** Declared fields of MockPaymentRequest; undeclared fields do not affect idempotency. */
+    private static final CanonicalizationSchema CANONICAL_FIELDS = CanonicalizationSchema.of("outcome");
+
     private final OrderRepository orders;
     private final CatalogRepository catalog;
     private final IdempotencyStore idempotency;
     private final PayloadCanonicalizer canonicalizer;
     private final ObjectMapper mapper;
+    private final Validator validator;
     private final TransactionTemplate tx;
 
     public PaymentService(OrderRepository orders,
@@ -58,18 +67,20 @@ public class PaymentService {
                           IdempotencyStore idempotency,
                           PayloadCanonicalizer canonicalizer,
                           ObjectMapper mapper,
+                          Validator validator,
                           PlatformTransactionManager transactionManager) {
         this.orders = orders;
         this.catalog = catalog;
         this.idempotency = idempotency;
         this.canonicalizer = canonicalizer;
         this.mapper = mapper;
+        this.validator = validator;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
     public PayResult pay(UUID orderId, byte[] rawJson, String idemKey, String requestId) {
         validateKey(idemKey);
-        String hash = canonicalizer.hash(rawJson);
+        String hash = canonicalizer.hash(rawJson, CANONICAL_FIELDS);
 
         try (MdcContext ignored = MdcContext.of()
                 .put(MdcKeys.ORDER_ID, orderId.toString())
@@ -151,19 +162,22 @@ public class PaymentService {
 
     private record PaymentTxResult(String json, String outcomeText, boolean transitioned, Order order) {}
 
+    /**
+     * Binds the raw bytes to the contract-generated DTO: {@code @NotNull} and the generated
+     * outcome enum enforce the schema, so no contract literal is repeated in this method.
+     */
     private PaymentOutcome parseOutcome(byte[] rawJson) {
+        ApiMockPaymentRequest dto;
         try {
-            var node = mapper.readTree(rawJson);
-            var outcomeNode = node == null ? null : node.get("outcome");
-            if (outcomeNode == null || !outcomeNode.isTextual()) {
-                throw ApiException.validation("outcome must be APPROVE or DECLINE");
-            }
-            return PaymentOutcome.valueOf(outcomeNode.asText());
-        } catch (IllegalArgumentException e) {
+            dto = mapper.readValue(rawJson, ApiMockPaymentRequest.class);
+        } catch (java.io.IOException | IllegalArgumentException e) {
             throw ApiException.validation("outcome must be APPROVE or DECLINE");
-        } catch (java.io.IOException e) {
-            throw ApiException.validation("Malformed JSON body");
         }
+        Set<ConstraintViolation<ApiMockPaymentRequest>> violations = validator.validate(dto);
+        if (!violations.isEmpty()) {
+            throw ApiException.validation("outcome must be APPROVE or DECLINE");
+        }
+        return PaymentOutcome.valueOf(dto.getOutcome().name());
     }
 
     private String writeResult(String outcome, Order order) {

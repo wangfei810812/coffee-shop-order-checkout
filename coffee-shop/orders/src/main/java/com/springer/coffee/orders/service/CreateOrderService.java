@@ -1,8 +1,11 @@
 package com.springer.coffee.orders.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.springer.coffee.api.model.ApiCreateOrderRequest;
+import com.springer.coffee.api.model.ApiCreateOrderRequestItemsInner;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
+import com.springer.coffee.common.idempotency.CanonicalizationSchema;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
 import com.springer.coffee.common.logging.MdcContext;
 import com.springer.coffee.common.logging.MdcKeys;
@@ -11,6 +14,8 @@ import com.springer.coffee.orders.domain.OrderStatus;
 import com.springer.coffee.orders.domain.PricingEngine;
 import com.springer.coffee.orders.repository.IdempotencyStore;
 import com.springer.coffee.orders.repository.OrderRepository;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -20,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -41,11 +47,16 @@ public class CreateOrderService {
 
     private static final Logger log = LoggerFactory.getLogger(CreateOrderService.class);
 
+    /** Declared fields of CreateOrderRequest; undeclared fields do not affect idempotency. */
+    private static final CanonicalizationSchema CANONICAL_FIELDS = CanonicalizationSchema.of(
+            "customerName", "items", "items.itemId", "items.quantity");
+
     private final OrderRepository orders;
     private final CatalogRepository catalog;
     private final IdempotencyStore idempotency;
     private final PayloadCanonicalizer canonicalizer;
     private final ObjectMapper mapper;
+    private final Validator validator;
     private final TransactionTemplate tx;
 
     public CreateOrderService(OrderRepository orders,
@@ -53,12 +64,14 @@ public class CreateOrderService {
                               IdempotencyStore idempotency,
                               PayloadCanonicalizer canonicalizer,
                               ObjectMapper mapper,
+                              Validator validator,
                               PlatformTransactionManager transactionManager) {
         this.orders = orders;
         this.catalog = catalog;
         this.idempotency = idempotency;
         this.canonicalizer = canonicalizer;
         this.mapper = mapper;
+        this.validator = validator;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
@@ -69,7 +82,7 @@ public class CreateOrderService {
      */
     public CreateResult create(byte[] rawJson, String idemKey, String requestId) {
         validateKey(idemKey);
-        String hash = canonicalizer.hash(rawJson);
+        String hash = canonicalizer.hash(rawJson, CANONICAL_FIELDS);
 
         // Scope/key stay in MDC for every log line emitted by this call, including the
         // transaction callback; close() restores the previous request-only context.
@@ -152,38 +165,36 @@ public class CreateOrderService {
         return order;
     }
 
+    /**
+     * Binds the raw bytes to the contract-generated DTO and applies its bean-validation
+     * constraints. The contract is the single source of truth for required fields, string
+     * lengths, array size and quantity range; no contract literal is repeated here.
+     */
     private CreateDraft parseDraft(byte[] rawJson) {
+        ApiCreateOrderRequest dto;
         try {
-            var node = mapper.readTree(rawJson);
-            if (node == null || !node.isObject()) {
-                throw ApiException.validation("Request body must be a JSON object");
-            }
-            var nameNode = node.get("customerName");
-            if (nameNode == null || !nameNode.isTextual()
-                    || nameNode.asText().isBlank() || nameNode.asText().length() > 80) {
-                throw ApiException.validation("customerName must be 1..80 characters");
-            }
-            var itemsNode = node.get("items");
-            if (itemsNode == null || !itemsNode.isArray() || itemsNode.isEmpty()) {
-                throw ApiException.validation("items must contain at least one line");
-            }
-            List<PricingEngine.LineInput> lines = new java.util.ArrayList<>();
-            for (var itemNode : itemsNode) {
-                var idNode = itemNode.get("itemId");
-                var qtyNode = itemNode.get("quantity");
-                if (idNode == null || !idNode.isTextual() || idNode.asText().isBlank()) {
-                    throw ApiException.validation("itemId required");
-                }
-                if (qtyNode == null || !qtyNode.isIntegralNumber()
-                        || qtyNode.asInt() < 1 || qtyNode.asInt() > 20) {
-                    throw ApiException.validation("quantity must be an integer in 1..20");
-                }
-                lines.add(new PricingEngine.LineInput(idNode.asText(), qtyNode.asInt()));
-            }
-            return new CreateDraft(nameNode.asText(), List.copyOf(lines));
+            dto = mapper.readValue(rawJson, ApiCreateOrderRequest.class);
         } catch (java.io.IOException e) {
             throw ApiException.validation("Malformed JSON body");
         }
+        Set<ConstraintViolation<ApiCreateOrderRequest>> violations = validator.validate(dto);
+        if (!violations.isEmpty()) {
+            throw ApiException.validation("Request body violates the contract: "
+                    + violations.iterator().next().getPropertyPath());
+        }
+        // minLength: 1 does not exclude an all-whitespace string, so that semantic check
+        // stays here rather than being encoded as a private contract literal.
+        if (dto.getCustomerName().isBlank()) {
+            throw ApiException.validation("customerName must not be blank");
+        }
+        for (ApiCreateOrderRequestItemsInner item : dto.getItems()) {
+            if (item.getItemId().isBlank()) {
+                throw ApiException.validation("itemId must not be blank");
+            }
+        }
+        return new CreateDraft(dto.getCustomerName(), dto.getItems().stream()
+                .map(item -> new PricingEngine.LineInput(item.getItemId(), item.getQuantity()))
+                .toList());
     }
 
     private record Created(Order order, String json) {}

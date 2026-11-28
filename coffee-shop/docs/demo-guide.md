@@ -6,7 +6,7 @@ Purpose: a 5-minute reviewer demo that never fails for lack of configuration.
 
 ```bash
 cd coffee-shop
-mvn clean verify           # expect: 75 tests, 0 failures, 1 skipped
+mvn clean verify           # expect: 84 tests, 0 failures, 1 skipped
 mvn -q -DskipTests install  # installs sibling modules
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 ```

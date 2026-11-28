@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,6 +28,8 @@ import java.util.List;
  *   <li>arrays whose elements are objects containing {@code itemId} are sorted by
  *       (itemId, quantity) — a cart is a set of lines, not an ordered sequence;</li>
  *   <li>other arrays keep their order;</li>
+ *   <li>fields not declared by the endpoint's {@link CanonicalizationSchema} are discarded
+ *       with a warning — undeclared fields are not part of semantic identity;</li>
  *   <li>the result is compact JSON, SHA-256 hashed, lowercase hex.</li>
  * </ol>
  * null and missing fields are distinct; required-field presence is a validation concern,
@@ -33,20 +37,32 @@ import java.util.List;
  */
 public final class PayloadCanonicalizer {
 
+    private static final Logger log = LoggerFactory.getLogger(PayloadCanonicalizer.class);
+
     private final ObjectMapper mapper;
 
     public PayloadCanonicalizer(ObjectMapper mapper) {
         this.mapper = mapper;
     }
 
-    /** Returns the canonical compact JSON string. */
+    /** Normalization only, without endpoint field filtering. */
     public String canonicalJson(JsonNode input) {
-        return write(canonicalize(input));
+        return canonicalJson(input, CanonicalizationSchema.ALL);
+    }
+
+    /** Returns the canonical compact JSON string after applying the endpoint schema. */
+    public String canonicalJson(JsonNode input, CanonicalizationSchema schema) {
+        return write(canonicalize(input, "", schema));
+    }
+
+    /** Normalization only, without endpoint field filtering. */
+    public String hash(JsonNode input) {
+        return hash(input, CanonicalizationSchema.ALL);
     }
 
     /** Returns the lowercase SHA-256 hex of the canonical JSON bytes (UTF-8). */
-    public String hash(JsonNode input) {
-        byte[] bytes = canonicalJson(input).getBytes(StandardCharsets.UTF_8);
+    public String hash(JsonNode input, CanonicalizationSchema schema) {
+        byte[] bytes = canonicalJson(input, schema).getBytes(StandardCharsets.UTF_8);
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hashed = digest.digest(bytes);
@@ -60,16 +76,21 @@ public final class PayloadCanonicalizer {
         }
     }
 
-    /** Convenience overload for callers holding raw JSON bytes. */
+    /** Normalization only, without endpoint field filtering. */
     public String hash(byte[] rawJson) {
+        return hash(rawJson, CanonicalizationSchema.ALL);
+    }
+
+    /** Convenience overload for callers holding raw JSON bytes and an endpoint schema. */
+    public String hash(byte[] rawJson, CanonicalizationSchema schema) {
         try {
-            return hash(mapper.readTree(rawJson));
+            return hash(mapper.readTree(rawJson), schema);
         } catch (java.io.IOException e) {
             throw new IllegalArgumentException("Invalid JSON payload", e);
         }
     }
 
-    private JsonNode canonicalize(JsonNode node) {
+    private JsonNode canonicalize(JsonNode node, String path, CanonicalizationSchema schema) {
         if (node == null || node.isNull()) {
             return mapper.getNodeFactory().nullNode();
         }
@@ -94,15 +115,21 @@ public final class PayloadCanonicalizer {
             while (it.hasNext()) {
                 names.add(it.next());
             }
-            names.sort(Comparator.naturalOrder());
+            names.sort(Comparator.comparing(name -> Normalizer.normalize(name, Normalizer.Form.NFC)));
             for (String name : names) {
-                out.set(Normalizer.normalize(name, Normalizer.Form.NFC), canonicalize(node.get(name)));
+                String normalizedName = Normalizer.normalize(name, Normalizer.Form.NFC);
+                String childPath = path.isEmpty() ? normalizedName : path + "." + normalizedName;
+                if (!schema.allows(childPath)) {
+                    log.warn("canonicalization_unknown_field_ignored path={}", childPath);
+                    continue;
+                }
+                out.set(normalizedName, canonicalize(node.get(name), childPath, schema));
             }
             return out;
         }
         if (node.isArray()) {
             List<JsonNode> elements = new ArrayList<>();
-            node.forEach(child -> elements.add(canonicalize(child)));
+            node.forEach(child -> elements.add(canonicalize(child, path, schema)));
             if (!elements.isEmpty() && elements.stream().allMatch(this::isCartLine)) {
                 elements.sort(Comparator
                         .comparing((JsonNode n) -> n.get("itemId").asText())

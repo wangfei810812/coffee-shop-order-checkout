@@ -171,6 +171,29 @@ class Phase5OracleE2ETest {
         assertThat(original.get("lines").get(0).get("quantity").asInt()).isEqualTo(2);
     }
 
+    // phase0/05 step 5: undeclared fields are not part of semantic identity.
+    @Test
+    void undeclaredFieldsDoNotChangeIdempotencyIdentity() throws Exception {
+        String firstBody = "{\"customerName\":\"Alex\",\"clientTrace\":\"a\",\"items\":["
+                + "{\"itemId\":\"cappuccino\",\"quantity\":2,\"note\":\"first\"},"
+                + "{\"itemId\":\"croissant\",\"quantity\":1}]}";
+        String retryBody = "{\"items\":[{\"quantity\":1,\"itemId\":\"croissant\"},"
+                + "{\"note\":\"second\",\"quantity\":2,\"itemId\":\"cappuccino\"}],"
+                + "\"clientTrace\":\"b\",\"customerName\":\"Alex\"}";
+
+        ResponseEntity<String> first = post("/api/v1/orders", "idem-unknown-01", firstBody);
+        ResponseEntity<String> retry = post("/api/v1/orders", "idem-unknown-01", retryBody);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(retry.getBody()).isEqualTo(first.getBody());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_record "
+                        + "WHERE scope='CREATE' AND idem_key='idem-unknown-01'",
+                Integer.class)).isEqualTo(1);
+    }
+
     // O05 - declined payment: pending, stock unchanged, receipt unavailable
     @Test
     void O05_declinedPayment() throws Exception {

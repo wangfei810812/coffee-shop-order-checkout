@@ -103,6 +103,38 @@ class Phase4ApiTest {
     }
 
     @Test
+    void contractConstraintsAreEnforcedByGeneratedDto() throws Exception {
+        String longName = "A".repeat(81);
+        String[] badBodies = {
+                "{\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1}]}",
+                "{\"customerName\":\"" + longName + "\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1}]}",
+                "{\"customerName\":\"Alex\",\"items\":[]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"quantity\":1}]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":0}]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":21}]}",
+                "{\"customerName\":\"   \",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1}]}"
+        };
+        for (int i = 0; i < badBodies.length; i++) {
+            mvc.perform(post("/api/v1/orders")
+                            .header("Idempotency-Key", "contract-violation-" + i)
+                            .contentType(MediaType.APPLICATION_JSON).content(badBodies[i]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+    }
+
+    @Test
+    void invalidPaymentOutcomeIs400() throws Exception {
+        String id = createOrder("api-pay-invalid-order");
+        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "api-pay-invalid")
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
     void invalidItemIs422WithStableCode() throws Exception {
         mvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-invalid-001")

@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>75 tests + demo smokes]
+    A --> V[Verification<br/>84 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -60,8 +60,8 @@ signatures; (C) generate models only and map them explicitly in the web layer.
 
 **Choice.** (C). A dedicated `api` Maven module runs `openapi-generator-maven-plugin` at
 `generate-sources` and emits models into `api/target/generated-sources` (gitignored) — no API
-interfaces, no supporting files. Only `app` depends on `api`, so domain modules stay
-framework-free. The wire mapping is done by `ApiMapper`, a MapStruct interface whose
+interfaces, no supporting files. The `api` module holds generated models only, so domain
+modules keep their logic framework-free. The wire mapping is done by `ApiMapper`, a MapStruct interface whose
 implementation is generated at compile time from typed domain objects.
 
 Generated models use `modelNamePrefix=Api` (`ApiOrder`, `ApiMenuItem`, ...), so DTOs and
@@ -90,9 +90,11 @@ flowchart LR
 ```
 
 The hash reads the original `JsonNode`; domain parsing and DTO mapping are **sibling**
-branches, never derived from each other. Re-serialising a DTO would coerce `1.0` to `1`,
-collapse explicit `null` into a missing field and drop unknown properties — three semantics
-the canonicalizer deliberately preserves (section 5). On replay, the stored JSON snapshot
+branches, never derived from each other. Re-serialising a DTO would coerce `1.0` to `1`
+and collapse explicit `null` into a missing field — two semantics the canonicalizer
+deliberately preserves (section 5). Undeclared fields are the exception: they are dropped
+by the endpoint's `CanonicalizationSchema` whitelist before hashing, with a warning, as
+required by phase0/05 step 5. On replay, the stored JSON snapshot
 is deserialised back into the typed aggregate and fed through the *same* `ApiMapper`, so
 first call and replay produce byte-identical JSON by construction rather than by a second
 hand-written code path.
@@ -111,7 +113,25 @@ for the two endpoints whose wire shape wraps several domain records. Option (B) 
 because generated controller signatures would force `@RequestBody DTO`, removing the raw bytes
 the semantic hash needs.
 
-**Validation.** `mvn verify`: 75 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Request-side constraints.** With `useBeanValidation=true` the same generator emits
+`@NotNull`, `@Size`, `@Min`, `@Max` and cascading `@Valid` from the schema, so required fields,
+`customerName: 1..80`, non-empty `items` and `quantity: 1..20` now have one source of truth in
+the contract instead of duplicated service literals. The service binds raw bytes to the
+generated `ApiCreateOrderRequest` / `ApiMockPaymentRequest`, runs `Validator.validate(...)` and
+maps violations to the same `VALIDATION_ERROR` (400) envelope. Binding is deliberately *not*
+`@RequestBody` in the controller: the raw bytes must still reach the canonicalizer, and binding
+inside the service keeps every caller (HTTP and direct service tests) on one validation path.
+
+The hash side uses a matching `CanonicalizationSchema` whitelist declared next to each service:
+`CREATE` keeps `customerName`, `items`, `items.itemId`, `items.quantity`; `PAY` keeps `outcome`.
+It is the hash counterpart of the generated DTO: validation and semantic equality read the
+same declared field set, while undeclared fields are ignored by both rather than causing a
+false `IDEMPOTENCY_KEY_REUSED`.
+The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
+it contains only generated models, no web adapter. Only all-whitespace strings need an explicit
+semantic check because `minLength: 1` cannot express "not blank".
+
+**Validation.** `mvn verify`: 84 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
 confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:
@@ -179,8 +199,10 @@ Two namespaces, two layers:
 
 `scope` is `CREATE` or `PAY`, so a client can reuse one business tracking id across the two
 operations without false conflicts. The payload hash is semantic, not byte-level: object keys
-are sorted, strings NFC-normalized, cart lines sorted by `(itemId, quantity)`, and non-integral
-numbers are rejected. This is why O03 replays correctly even with a differently ordered body.
+are sorted, strings NFC-normalized, cart lines sorted by `(itemId, quantity)`, non-integral
+numbers are rejected, and fields outside the endpoint's declared schema are discarded with a
+warning. This is why O03 replays correctly even with a differently ordered body, and why a
+retry that adds or changes an undeclared `clientTrace` field still replays instead of 409.
 
 The original response JSON is stored with the record and returned verbatim, so `id`,
 `orderNumber` and `createdAt` never drift between the first call and a replay.
