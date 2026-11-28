@@ -132,7 +132,7 @@ The `api` module now generates 13 model classes from `contract/openapi.yaml` at
 
 | Check | Result |
 |---|---|
-| `mvn -q clean verify` | EXIT 0 — **123 tests, 0 failures, 0 errors, 2 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
+| `mvn -q clean verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
 | `ContractDtoCompatibilityTest` | PASS — `name`/`nameSnapshot` aliases, `Order.version`, `Instant.toString()` wire format, byte-identical idempotency replay |
 | Live create/pay/receipt/owner JSON on `local` profile | all fields present; `paidAt` serialised as ISO-8601 `Instant`; `paidAt: null` before payment |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
@@ -142,3 +142,11 @@ The counts in §1 and §4 above are the historical Phase 5 / PostgreSQL-run figu
 unchanged. The compatibility fields (`OrderLine.nameSnapshot`, `Order.version`) were added to
 the contract because the implementation had always emitted them and the demo clients depend
 on them; regenerating DTOs no longer changes the JSON clients see.
+
+> Counting note: sum the reports exactly once with
+> `find . -path '*/surefire-reports/*.txt' -exec grep -h 'Tests run:' {} +`.
+> Do **not** combine `*/target/surefire-reports/*.txt` with `app/target/surefire-reports/*.txt` —
+> the second glob is a subset of the first and double-counts the `app` module (48 tests), which
+> would falsely report 123 tests / 2 skipped. The 75/1 figure above was verified on 2026-11-28
+> against the actual surefire reports (app 48, common 12, orders 11, payment 4; 1 skip in
+> `PostgresIntegrationTest`).

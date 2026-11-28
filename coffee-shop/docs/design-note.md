@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>123 tests + demo smokes]
+    A --> V[Verification<br/>75 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -93,7 +93,7 @@ changes often; at six endpoints a consistency test alone would have been cheaper
 was rejected because generated controller signatures would force `@RequestBody DTO`, removing
 the raw bytes the semantic hash needs.
 
-**Validation.** `mvn clean verify`: 123 tests, 0 failures, 0 errors, 2 Docker-only skips.
+**Validation.** `mvn clean verify`: 75 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay. Both demo clients
 were re-run unchanged: customer-demo 27/27 checks, owner-demo 42/42 (including the two real
