@@ -137,6 +137,14 @@ curl -s http://localhost:8080/actuator/health
 Requires a running Docker daemon (used for both the app image and Testcontainers tests).
 If Docker is unavailable on the machine, the `local` profile above is the supported fallback.
 
+The image build runs Maven inside the container, so its cost is the dependency download: about
+775 artifacts, roughly 120 MB. `/root/.m2/repository` is a BuildKit cache mount, so that download
+survives the build and only happens once, and `MAVEN_MIRROR` (set by `docker-compose.yml`,
+defaulting to Central in the `Dockerfile`) picks which repository serves it. A rebuild after a
+source change is therefore a compile, not a download: ~6 s with no change, under a minute after an
+edit, 128 s on a cold cache. To reclaim the cached repository, remove it with
+`docker builder prune --filter type=exec.cachemount`.
+
 ### Viewing application logs
 
 See [docs/docker-log-troubleshooting.md](docs/docker-log-troubleshooting.md) for the full

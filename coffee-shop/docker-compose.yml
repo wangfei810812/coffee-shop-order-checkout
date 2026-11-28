@@ -21,6 +21,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Same idea as the image registry above: a nearby Maven mirror turns a
+        # ten-minute dependency download into under a minute. Set MAVEN_MIRROR
+        # to override, e.g. MAVEN_MIRROR=https://repo.maven.apache.org/maven2.
+        MAVEN_MIRROR: ${MAVEN_MIRROR:-https://maven.aliyun.com/repository/public}
     depends_on:
       db:
         condition: service_healthy

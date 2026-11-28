@@ -1,0 +1,11 @@
+# Keep the build context to what the Maven build actually reads. Without this,
+# `COPY . .` also carries target/ output, .idea and the docs, so editing a
+# document invalidates the Maven layer and pays for the compile again.
+.git
+.idea
+*.iml
+**/target/
+logs/
+docs/
+**/*.docx
+**/*.md

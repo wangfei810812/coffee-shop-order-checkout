@@ -33,8 +33,13 @@ Two services come up, in this order:
 | `app` | Multi-stage build (Maven 3.9 + JDK 17 → JRE 17), starts only after `db` reports healthy, `COFFEE_DB_URL` pointing at `db:5432` |
 
 Flyway migrates and seeds on boot, so the catalogue, stock and the active 1+1 offer exist before
-the first request. The first build downloads Maven dependencies and takes a few minutes; later
-runs reuse the layer cache.
+the first request.
+
+Build time is dominated by Maven, not by the application. The build resolves about 775 artifacts
+(roughly 120 MB), and the `mvn` layer keeps `/root/.m2/repository` in a BuildKit cache mount, so
+that download happens once instead of on every build. Measured on this machine: 128 s with a cold
+cache, 6 s when nothing changed, 35–60 s after editing a source file. Without the cache mount the
+same command re-downloaded the whole set each time and had not finished at 750 s.
 
 ```bash
 curl -s http://localhost:8080/actuator/health
@@ -42,9 +47,12 @@ BASE=http://localhost:8080 bash scripts/smoke.sh   # needs curl + python3
 curl -u owner:demo-pass-2026 http://localhost:8080/api/v1/owner/orders   # owner queue
 ```
 
-`docker compose down -v` stops both containers and drops the volume. The base images
-(`postgres`, `maven`, `temurin`) come from a registry mirror pinned in `docker-compose.yml` and
-`Dockerfile`; point them at Docker Hub instead if that is closer to you.
+`docker compose down -v` stops both containers and drops the volume. Base images and the Maven
+mirror come from regional mirrors pinned in `docker-compose.yml` and `Dockerfile`; point both
+elsewhere if those are closer to you, e.g.
+`MAVEN_MIRROR=https://repo.maven.apache.org/maven2 docker compose build`. `.dockerignore` keeps
+`target/`, `.idea` and `docs/` out of the build context, so editing documentation no longer
+invalidates the Java build.
 
 ## Run it without Docker
 
