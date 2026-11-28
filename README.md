@@ -18,7 +18,35 @@ state machine, invariants, ADRs, oracle register) were written **before** the co
 | [`owner-demo/`](owner-demo/README.md) | Owner console demo, honest about which parts are simulated (port 3001) |
 | [`docs/`](docs/) | `reqs/` — the task-supplied specification, assignment, OpenAPI draft and fixtures; `phase0/` — the contract-first design set written before the code |
 
-## Run it
+## Run it — one command with Docker Compose
+
+```bash
+cd coffee-shop
+docker compose up --build
+```
+
+Two services come up, in this order:
+
+| Service | What it is |
+|---|---|
+| `db` | PostgreSQL 15, database/user/password all `coffee`, `pgdata` named volume, `pg_isready` healthcheck |
+| `app` | Multi-stage build (Maven 3.9 + JDK 17 → JRE 17), starts only after `db` reports healthy, `COFFEE_DB_URL` pointing at `db:5432` |
+
+Flyway migrates and seeds on boot, so the catalogue, stock and the active 1+1 offer exist before
+the first request. The first build downloads Maven dependencies and takes a few minutes; later
+runs reuse the layer cache.
+
+```bash
+curl -s http://localhost:8080/actuator/health
+BASE=http://localhost:8080 bash scripts/smoke.sh   # needs curl + python3
+curl -u owner:demo-pass-2026 http://localhost:8080/api/v1/owner/orders   # owner queue
+```
+
+`docker compose down -v` stops both containers and drops the volume. The base images
+(`postgres`, `maven`, `temurin`) come from a registry mirror pinned in `docker-compose.yml` and
+`Dockerfile`; point them at Docker Hub instead if that is closer to you.
+
+## Run it without Docker
 
 ```bash
 cd coffee-shop
@@ -27,14 +55,9 @@ mvn -q -DskipTests install
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
-```bash
-curl -s http://localhost:8080/actuator/health
-BASE=http://localhost:8080 bash scripts/smoke.sh
-```
-
-No Docker and no external database are needed for that path: the `local` profile runs the same
-Flyway migrations against H2 in PostgreSQL mode. `docker-compose.yml` brings up PostgreSQL 15 for
-the production-shaped profile instead.
+The `local` profile runs the same Flyway migrations against H2 in PostgreSQL mode — no Docker
+daemon, no external database. The two paths differ only in the datasource; the contract, the
+tests and the behaviour are common.
 
 Then, for the demos:
 
