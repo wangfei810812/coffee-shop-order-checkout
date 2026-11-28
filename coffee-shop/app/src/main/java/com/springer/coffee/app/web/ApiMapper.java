@@ -28,12 +28,9 @@ import java.util.List;
  * the field copying at compile time, so a contract field added without a matching source
  * fails the build.
  *
- * <p>Two wire-compatibility rules are deliberate and must survive regeneration:
- * <ol>
- *   <li>{@code OrderLine.name} and the deprecated {@code nameSnapshot} both carry the
- *       domain's {@code PricedLine.nameSnapshot} (the shipped clients read either);</li>
- *   <li>{@code Order.version} is populated from the domain's optimistic-lock version.</li>
- * </ol>
+ * <p>The wire shape is exactly the supplied task contract/fixtures: {@code OrderLine.name}
+ * is mapped from the domain's internal {@code PricedLine.nameSnapshot} field, and the
+ * optimistic-lock version stays internal (it is not exposed as a wire field).
  */
 @Mapper(componentModel = "spring")
 public interface ApiMapper {

@@ -23,10 +23,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Regression guard for the codegen migration: the generated DTOs must serialise to the
- * exact field set the shipped client bundles consume. In particular the two legacy
- * aliases (line.nameSnapshot and order.version) must remain populated, and every
- * date-time must stay in Instant.toString() format.
+ * Regression guard for the contract-first migration: generated DTOs must serialise to
+ * exactly the field set in the supplied openapi draft / reference fixtures. No extra
+ * wire fields (line.nameSnapshot, order.version) are allowed, and every date-time must
+ * stay in Instant.toString() format.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -55,25 +55,24 @@ class ContractDtoCompatibilityTest {
     }
 
     @Test
-    void createdOrderKeepsLegacyAliasesAndInstantFormat() throws Exception {
+    void createdOrderMatchesReferenceFixtureShape() throws Exception {
         JsonNode body = json(mvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-create")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn());
 
-        assertThat(body.has("version")).isTrue();
-        assertThat(body.get("version").asInt()).isZero();
+        assertThat(body.has("version")).isFalse();
         assertThat(body.has("paidAt")).isTrue();
         assertThat(body.get("paidAt").isNull()).isTrue();
         assertInstant(body.get("createdAt").asText());
         assertThat(body.get("lines")).hasSize(2);
         for (JsonNode line : body.get("lines")) {
-            assertLineAliases(line);
+            assertLineShape(line);
         }
     }
 
     @Test
-    void paymentReceiptAndOwnerQueueKeepTheSameFieldSet() throws Exception {
+    void paymentReceiptAndOwnerQueueMatchReferenceFixtureShape() throws Exception {
         JsonNode created = json(mvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-pay-create")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
@@ -86,10 +85,11 @@ class ContractDtoCompatibilityTest {
                         .content("{\"outcome\":\"APPROVE\"}"))
                 .andExpect(status().isOk()).andReturn());
         assertThat(paid.get("outcome").asText()).isEqualTo("APPROVED");
-        assertThat(paid.get("order").get("version").asInt()).isEqualTo(1);
+        assertThat(paid.get("order").get("status").asText()).isEqualTo("PAID");
+        assertThat(paid.get("order").has("version")).isFalse();
         assertInstant(paid.get("order").get("paidAt").asText());
         for (JsonNode line : paid.get("order").get("lines")) {
-            assertLineAliases(line);
+            assertLineShape(line);
         }
 
         JsonNode receipt = json(mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
@@ -98,7 +98,7 @@ class ContractDtoCompatibilityTest {
         assertThat(receipt.get("paidAt").asText())
                 .isEqualTo(paid.get("order").get("paidAt").asText());
         for (JsonNode line : receipt.get("lines")) {
-            assertLineAliases(line);
+            assertLineShape(line);
         }
 
         JsonNode queue = json(mvc.perform(get("/api/v1/owner/orders")
@@ -106,10 +106,11 @@ class ContractDtoCompatibilityTest {
                 .andExpect(status().isOk()).andReturn());
         assertThat(queue.get("orders")).hasSize(1);
         JsonNode ownerOrder = queue.get("orders").get(0);
-        assertThat(ownerOrder.get("version").asInt()).isEqualTo(1);
+        assertThat(ownerOrder.get("status").asText()).isEqualTo("PAID");
+        assertThat(ownerOrder.has("version")).isFalse();
         assertInstant(ownerOrder.get("createdAt").asText());
         for (JsonNode line : ownerOrder.get("lines")) {
-            assertLineAliases(line);
+            assertLineShape(line);
         }
     }
 
@@ -127,11 +128,10 @@ class ContractDtoCompatibilityTest {
                 .isEqualTo(first.getResponse().getContentAsString());
     }
 
-    private void assertLineAliases(JsonNode line) {
+    private void assertLineShape(JsonNode line) {
         assertThat(line.has("name")).isTrue();
-        assertThat(line.has("nameSnapshot")).isTrue();
-        assertThat(line.get("name").asText()).isEqualTo(line.get("nameSnapshot").asText());
         assertThat(line.get("name").asText()).isNotBlank();
+        assertThat(line.has("nameSnapshot")).isFalse();
     }
 
     private static void assertInstant(String value) {
