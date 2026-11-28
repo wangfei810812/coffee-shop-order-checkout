@@ -75,12 +75,20 @@ public class CreateOrderService {
         this.tx = new TransactionTemplate(transactionManager);
     }
 
+    /** Convenience overload for direct callers that hold only the raw request bytes. */
+    public CreateResult create(byte[] rawJson, String idemKey, String requestId) {
+        validateKey(idemKey);
+        return create(bind(rawJson), rawJson, idemKey, requestId);
+    }
+
     /**
+     * @param dto       DTO bound by the controller from the same request body
      * @param rawJson   exact request body bytes, used for the semantic hash
      * @param idemKey   CREATE-scope idempotency key
      * @param requestId correlation id for the log line
      */
-    public CreateResult create(byte[] rawJson, String idemKey, String requestId) {
+    public CreateResult create(ApiCreateOrderRequest dto, byte[] rawJson,
+                               String idemKey, String requestId) {
         validateKey(idemKey);
         String hash = canonicalizer.hash(rawJson, CANONICAL_FIELDS);
 
@@ -99,7 +107,7 @@ public class CreateOrderService {
 
             try {
                 Created created = tx.execute(status -> {
-                    Order order = createInTransaction(rawJson);
+                    Order order = createInTransaction(dto);
                     String json = write(order);
                     idempotency.insert("CREATE", idemKey, hash, order.id().toString(), 201, json, requestId);
                     return new Created(order, json);
@@ -123,8 +131,8 @@ public class CreateOrderService {
         }
     }
 
-    private Order createInTransaction(byte[] rawJson) {
-        CreateDraft draft = parseDraft(rawJson);
+    private Order createInTransaction(ApiCreateOrderRequest dto) {
+        CreateDraft draft = parseDraft(dto);
 
         // Advisory stock check only: no inventory write at creation (ADR-001).
         var items = catalog.findAllItems();
@@ -165,18 +173,25 @@ public class CreateOrderService {
         return order;
     }
 
-    /**
-     * Binds the raw bytes to the contract-generated DTO and applies its bean-validation
-     * constraints. The contract is the single source of truth for required fields, string
-     * lengths, array size and quantity range; no contract literal is repeated here.
-     */
-    private CreateDraft parseDraft(byte[] rawJson) {
-        ApiCreateOrderRequest dto;
+    /** Binds raw bytes to the generated DTO without applying validation. */
+    private ApiCreateOrderRequest bind(byte[] rawJson) {
         try {
-            dto = mapper.readValue(rawJson, ApiCreateOrderRequest.class);
+            ApiCreateOrderRequest dto = mapper.readValue(rawJson, ApiCreateOrderRequest.class);
+            if (dto == null) {
+                throw ApiException.validation("Request body must be a JSON object");
+            }
+            return dto;
         } catch (java.io.IOException e) {
             throw ApiException.validation("Malformed JSON body");
         }
+    }
+
+    /**
+     * Applies the generated DTO's bean-validation constraints plus the not-blank semantics
+     * that {@code minLength: 1} cannot express. Controller-bound DTOs and direct raw-byte
+     * callers converge here, so the contract stays the single source of truth.
+     */
+    private CreateDraft parseDraft(ApiCreateOrderRequest dto) {
         Set<ConstraintViolation<ApiCreateOrderRequest>> violations = validator.validate(dto);
         if (!violations.isEmpty()) {
             throw ApiException.validation("Request body violates the contract: "

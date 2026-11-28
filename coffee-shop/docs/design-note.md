@@ -81,9 +81,11 @@ serialisation stays byte-identical to the old `Instant.toString()` output
 
 ```mermaid
 flowchart LR
-    B[raw JSON bytes] --> J[JsonNode]
+    B[raw JSON bytes] --> A[RawBodyCachingAdvice]
+    A --> J[JsonNode]
+    A --> C[@RequestBody DTO]
     J --> H[canonicalizer.hash<br/>semantic SHA-256]
-    J --> D[domain parse<br/>typed draft]
+    C --> D[domain parse<br/>typed draft]
     H --> I[(idempotency_record<br/>response snapshot)]
     D --> M[ApiMapper<br/>MapStruct compile-time] --> R[wire JSON]
     I -. replay: readValue .-> M
@@ -104,23 +106,25 @@ hand-written code path.
 boilerplate with no compile-time drift detection, and it duplicates the field names already
 declared in the contract. MapStruct generates the field copying from typed records/objects,
 so adding a schema field without a matching source breaks the build. It is deliberately
-scoped to the *response* direction: request bodies stay raw bytes so the semantic hash keeps
-its lossless input, and error responses stay a stable `Map` (section 8).
+scoped to the *response* direction: request bodies are bound to generated DTOs in the
+controller, but `RawBodyCachingAdvice` captures the exact bytes before binding so the
+semantic hash keeps its lossless input; error responses stay a stable `Map` (section 8).
 
 **Cost.** One extra module, two build plugins (generator + MapStruct annotation processor),
 generated code that must not be hand-edited, and DTO carriers (`MenuView`, `PaidOrdersView`)
-for the two endpoints whose wire shape wraps several domain records. Option (B) was rejected
-because generated controller signatures would force `@RequestBody DTO`, removing the raw bytes
-the semantic hash needs.
+for the two endpoints whose wire shape wraps several domain records. The earlier objection to
+a typed `@RequestBody` signature — losing the raw bytes — is resolved by `RawBodyCachingAdvice`;
+we still generate models only, so no generated controller interface constrains the method shape.
 
 **Request-side constraints.** With `useBeanValidation=true` the same generator emits
 `@NotNull`, `@Size`, `@Min`, `@Max` and cascading `@Valid` from the schema, so required fields,
 `customerName: 1..80`, non-empty `items` and `quantity: 1..20` now have one source of truth in
-the contract instead of duplicated service literals. The service binds raw bytes to the
-generated `ApiCreateOrderRequest` / `ApiMockPaymentRequest`, runs `Validator.validate(...)` and
-maps violations to the same `VALIDATION_ERROR` (400) envelope. Binding is deliberately *not*
-`@RequestBody` in the controller: the raw bytes must still reach the canonicalizer, and binding
-inside the service keeps every caller (HTTP and direct service tests) on one validation path.
+the contract instead of duplicated service literals. `OrderController#create` now takes
+`@RequestBody ApiCreateOrderRequest`; `RawBodyCachingAdvice` stores the original bytes as a
+request attribute, which the controller passes alongside the DTO via `@RequestAttribute`.
+The service runs `Validator.validate(...)` on the DTO and maps violations to the same
+`VALIDATION_ERROR` (400) envelope. Direct raw-byte callers bind and then converge on the same
+validate method, so HTTP and service tests still share one validation path.
 
 The hash side uses a matching `CanonicalizationSchema` whitelist declared next to each service:
 `CREATE` keeps `customerName`, `items`, `items.itemId`, `items.quantity`; `PAY` keeps `outcome`.

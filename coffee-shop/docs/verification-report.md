@@ -233,3 +233,20 @@ normalization, key sorting, cart-line sorting and hashing. `CREATE` keeps `custo
 | Warning log | `canonicalization_unknown_field_ignored path=clientTrace` and `path=items.note` observed with the request id in MDC |
 | `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
 | Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |
+
+## 15. Typed request body on OrderController#create (2026-11-28)
+
+`OrderController#create` now takes `@RequestBody ApiCreateOrderRequest` instead of
+`HttpServletRequest`. `RawBodyCachingAdvice` (a `RequestBodyAdvice`) stores the exact request
+bytes as the `rawJsonBody` attribute before Jackson binds the DTO; the controller injects them
+with `@RequestAttribute` and passes both to `CreateOrderService.create(dto, raw, ...)`. The
+service still runs `Validator.validate(...)` on the DTO, and the raw-bytes overload binds and
+converges on the same validation method, so direct service callers are unchanged.
+
+| Check | Result |
+|---|---|
+| `OrderController#create` signature | `@RequestHeader Idempotency-Key`, `@RequestBody ApiCreateOrderRequest`, `@RequestAttribute byte[] raw`; no `HttpServletRequest` or `IOException` |
+| Raw body fidelity | undeclared fields (`clientTrace`, `items.note`) still warn-logged and excluded from the hash; byte-identical replay preserved |
+| Validation path | `Phase4ApiTest` contract-violation cases still return 400; validation remains in the service for both HTTP and direct callers |
+| Wire contract | strict fixture field set and byte-identical replay unchanged (`ContractDtoCompatibilityTest`) |
+| `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
