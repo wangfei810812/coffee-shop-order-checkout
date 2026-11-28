@@ -1,8 +1,10 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.controller;
 
 import com.springer.coffee.api.model.ApiMockPaymentRequest;
 import com.springer.coffee.api.model.ApiPaymentResult;
+import com.springer.coffee.app.web.mapper.ApiMapper;
 import com.springer.coffee.common.error.ApiException;
+import com.springer.coffee.common.logging.MdcKeys;
 import com.springer.coffee.payment.service.PaymentService;
 import jakarta.validation.Valid;
 import org.slf4j.MDC;
@@ -41,7 +43,7 @@ public class PaymentController {
         if (idemKey == null || idemKey.isBlank()) {
             throw ApiException.validation("Idempotency-Key header is required");
         }
-        String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        String requestId = MDC.get(MdcKeys.REQUEST_ID);
         PaymentService.PayResult result = paymentService.pay(orderId, dto, idemKey, requestId);
         return ResponseEntity.status(result.status())
                 .body(apiMapper.toPaymentResult(result.outcome(), result.order()));

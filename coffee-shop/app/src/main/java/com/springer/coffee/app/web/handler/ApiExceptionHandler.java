@@ -1,4 +1,4 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.handler;
 
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;

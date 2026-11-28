@@ -1,4 +1,4 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.filter;
 
 import com.springer.coffee.owner.service.OwnerAuthenticator;
 import jakarta.servlet.FilterChain;

@@ -1,4 +1,4 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.mapper;
 
 import com.springer.coffee.api.model.ApiCategory;
 import com.springer.coffee.api.model.ApiComboOffer;

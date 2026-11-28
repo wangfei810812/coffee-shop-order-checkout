@@ -1,6 +1,7 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.controller;
 
 import com.springer.coffee.api.model.ApiReceipt;
+import com.springer.coffee.app.web.mapper.ApiMapper;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.orders.domain.Order;

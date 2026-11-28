@@ -1,4 +1,4 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.filter;
 
 import com.springer.coffee.common.logging.MdcContext;
 import com.springer.coffee.common.logging.MdcKeys;
@@ -33,7 +33,6 @@ import java.util.regex.Pattern;
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-Id";
-    public static final String MDC_KEY = MdcKeys.REQUEST_ID;
 
     private static final Logger log = LoggerFactory.getLogger(CorrelationIdFilter.class);
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9._:-]{1,128}");

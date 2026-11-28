@@ -1,9 +1,11 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.controller;
 
 import com.springer.coffee.api.model.ApiCreateOrderRequest;
 import com.springer.coffee.api.model.ApiOrder;
+import com.springer.coffee.app.web.mapper.ApiMapper;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
+import com.springer.coffee.common.logging.MdcKeys;
 import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.orders.service.CreateOrderService;
@@ -48,7 +50,7 @@ public class OrderController {
         if (idemKey == null || idemKey.isBlank()) {
             throw ApiException.validation("Idempotency-Key header is required");
         }
-        String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        String requestId = MDC.get(MdcKeys.REQUEST_ID);
         CreateOrderService.CreateResult result = createOrderService.create(dto, idemKey, requestId);
         return ResponseEntity.status(HttpStatus.CREATED).body(apiMapper.toOrder(result.order()));
     }

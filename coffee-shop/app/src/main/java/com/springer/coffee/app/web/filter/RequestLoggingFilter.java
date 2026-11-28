@@ -1,4 +1,4 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.filter;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

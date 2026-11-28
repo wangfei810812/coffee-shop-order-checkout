@@ -1,7 +1,8 @@
-package com.springer.coffee.app.web;
+package com.springer.coffee.app.web.controller;
 
 import com.springer.coffee.api.model.ApiMenu;
 import com.springer.coffee.app.config.AppStartupProperties;
+import com.springer.coffee.app.web.mapper.ApiMapper;
 import com.springer.coffee.catalog.domain.Category;
 import com.springer.coffee.catalog.domain.ComboOffer;
 import com.springer.coffee.catalog.domain.MenuItem;

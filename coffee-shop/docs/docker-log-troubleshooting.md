@@ -102,8 +102,8 @@ docker logs --tail 500 coffee-shop-app-1 2>&1 | Select-String "b9f0f6c2-3f0e-4a6
 Expected shape of a current build's line:
 
 ```text
-2026-11-28T01:31:00.290+08:00 INFO  [req-123|order-uuid|PAY|pay-key] c.s.c.p.service.PaymentService - payment_approved orderId=... version=1
-2026-11-28T01:31:00.301+08:00 INFO  [req-123|||] c.s.c.app.web.RequestLoggingFilter - http_request method=POST path=/api/v1/orders/.../payments/mock status=200 durationMs=41 outcome=SUCCESS
+2026-11-28T01:31:00.290+08:00 INFO  [req-123|order-uuid|PAY|pay-key] c.s.c.p.s.PaymentService - payment_approved orderId=... version=1
+2026-11-28T01:31:00.301+08:00 INFO  [req-123|||] c.s.c.a.w.f.RequestLoggingFilter - http_request method=POST path=/api/v1/orders/.../payments/mock status=200 durationMs=41 outcome=SUCCESS
 ```
 
 The bracket order is fixed: `requestId | orderId | idemScope | idemKey`, with `-` for empty
