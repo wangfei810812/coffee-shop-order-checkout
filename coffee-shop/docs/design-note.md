@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>82 tests + demo smokes]
+    A --> V[Verification<br/>86 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -147,7 +147,7 @@ mechanism moved from an explicit path list to the generated model.
 The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
 it contains only generated models, no web adapter.
 
-**Validation.** `mvn verify`: 82 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Validation.** `mvn verify`: 86 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
 confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:
@@ -293,6 +293,12 @@ Business failures never become 500: validation → 400, semantic item errors →
 strings registered in `phase0/01-contract-matrix.md`, implemented as
 `common.error.ApiErrorCode`, and asserted in the API tests.
 
+The catch-all handler is the last line of defence, not a blanket 500: rejections Spring raises
+before a handler runs (unsupported media type 415, unsupported method 405, unmapped path 404)
+implement `ErrorResponse`, so the handler keeps their status and logs them at INFO. Only a
+genuine fault reaches 500 `INTERNAL_ERROR` with a stack trace — otherwise a client sending
+`text/plain` would page an on-call engineer with a false "unexpected error".
+
 ## 9. Test strategy
 
 | Layer | What it proves | Example |
@@ -311,6 +317,8 @@ Race tests use `CountDownLatch`, never `Thread.sleep`, so they are deterministic
 
 - Basic auth is demo-only; TLS is required in any real deployment.
 - No real payment gateway, webhook, refund, tax, BOM, multi-store or UI (explicit scope exclusions).
-- PostgreSQL runtime path not executed locally because the host blocks Docker's `wsl.exe`;
-  the H2 PostgreSQL-compatibility profile is the verified fallback.
+- PostgreSQL runtime path: the Testcontainers test self-skips on this host because Docker's
+  `wsl.exe` is blocked, but the packaged jar was also run against a real PostgreSQL 15.20
+  container, which is how two dialect defects (`CLOB`, `varchar = uuid`) were found; the H2
+  PostgreSQL-compatibility profile remains the fast fallback for the suite.
 - Isolation tuning under sustained load and multi-instance clock skew are not tested.

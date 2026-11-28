@@ -19,6 +19,7 @@ import java.util.Base64;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -112,7 +113,9 @@ class Phase4ApiTest {
                 "{\"customerName\":\"Alex\",\"items\":[{\"quantity\":1}]}",
                 "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":0}]}",
                 "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":21}]}",
-                "{\"customerName\":\"   \",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1}]}"
+                "{\"customerName\":\"   \",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1}]}",
+                // All-whitespace passes minLength: 1, so this one is stopped by parseDraft.
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"   \",\"quantity\":1}]}"
         };
         for (int i = 0; i < badBodies.length; i++) {
             mvc.perform(post("/api/v1/orders")
@@ -174,11 +177,93 @@ class Phase4ApiTest {
     @Test
     void invalidPaymentOutcomeIs400() throws Exception {
         String id = createOrder("api-pay-invalid-order");
-        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
-                        .header("Idempotency-Key", "api-pay-invalid")
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest())
+        String[] bodies = {
+                "{}",
+                "{\"outcome\":\"FOO\"}",
+                "{\"outcome\":\"APPROVED\"}",
+                "{\"outcome\":null}"
+        };
+        for (int i = 0; i < bodies.length; i++) {
+            mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                            .header("Idempotency-Key", "api-pay-invalid-" + i)
+                            .contentType(MediaType.APPLICATION_JSON).content(bodies[i]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_record WHERE scope='PAY'", Integer.class))
+                .isZero();
+    }
+
+    /**
+     * phase0/01-contract-matrix.md line 56 requires a 400 for an out-of-range key length. The
+     * controller only checks presence, so the bound itself lives in the service; without this
+     * test the 7..127 boundary could drift unnoticed.
+     */
+    @Test
+    void idempotencyKeyLengthBoundsAreEnforced() throws Exception {
+        for (String key : new String[]{"1234567", "k".repeat(129)}) {
+            mvc.perform(post("/api/v1/orders")
+                            .header("Idempotency-Key", key)
+                            .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "12345678")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated());
+    }
+
+    /**
+     * A rejection the framework raises before any handler runs (unsupported media type) is not
+     * an unexpected server error: it must keep its own status and must not be logged as 5xx.
+     */
+    @Test
+    void unsupportedMediaTypeIsNotReportedAs500() throws Exception {
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "media-type-001")
+                        .contentType(MediaType.TEXT_PLAIN).content("not json"))
+                .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    /** Same rule for the method-level rejection: 405 stays 405. */
+    @Test
+    void unsupportedMethodIsNotReportedAs500() throws Exception {
+        mvc.perform(put("/api/v1/orders")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    /**
+     * The PAY hash covers the declared field set too: an undeclared field on the retry is
+     * dropped by binding, so the request replays instead of conflicting.
+     */
+    @Test
+    void paymentReplayIgnoresUndeclaredFields() throws Exception {
+        String id = createOrder("api-pay-unknown-order");
+        String first = "{\"outcome\":\"DECLINE\"}";
+        String retry = "{\"note\":\"client trace\",\"outcome\":\"DECLINE\"}";
+
+        MvcResult firstResult = mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "api-pay-unknown")
+                        .contentType(MediaType.APPLICATION_JSON).content(first))
+                .andExpect(status().isOk()).andReturn();
+        MvcResult retryResult = mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "api-pay-unknown")
+                        .contentType(MediaType.APPLICATION_JSON).content(retry))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("DECLINED")).andReturn();
+
+        assertThat(retryResult.getResponse().getContentAsString())
+                .isEqualTo(firstResult.getResponse().getContentAsString());
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_record WHERE scope='PAY'", Integer.class))
+                .isEqualTo(1);
     }
 
     @Test

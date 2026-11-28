@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -74,6 +75,17 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleUnexpected(Exception e) {
+        // Rejections the framework raises before any handler runs — unsupported media type,
+        // unsupported method, unmapped path — are expected client errors, not server faults.
+        // They carry their own status; the contract defines no dedicated code for them, so the
+        // generic VALIDATION_ERROR ("Malformed or unsupported request.") is reused. Without
+        // this branch the catch-all below turns 415/405 into 500 and logs a stack trace.
+        if (e instanceof ErrorResponse rejected && rejected.getStatusCode().is4xxClientError()) {
+            log.info("api_framework_rejected type={} status={}",
+                    e.getClass().getSimpleName(), rejected.getStatusCode().value());
+            return response(rejected.getStatusCode().value(), ApiErrorCode.VALIDATION_ERROR.code(),
+                    ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
+        }
         // Only truly unexpected failures carry a stack trace; bodies and headers are never logged.
         log.error("api_unexpected_error type={} message={}", e.getClass().getSimpleName(), e.getMessage(), e);
         return response(500, ApiErrorCode.INTERNAL_ERROR.code(),

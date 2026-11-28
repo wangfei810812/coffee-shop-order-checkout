@@ -2,6 +2,9 @@
 
 Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 3.9.9 / Windows 11.
 
+> Each numbered section records the figures observed at that time, so counts differ between
+> sections. The current state is the last section: **86 tests, 0 failures, 0 errors, 1 skipped**.
+
 ## 1. Command results
 
 | Command | Result | Evidence |
@@ -253,6 +256,8 @@ converges on the same validation method, so direct service callers are unchanged
 
 ## 16. Annotation-driven request validation (2026-11-28)
 
+> The validation form below is current; the raw-byte injection it describes was removed in §17.
+
 Validation moved from an explicit `Validator.validate(...)` call in the service to the
 declarative form: `OrderController` is `@Validated` and `create` takes
 `@Valid @RequestBody ApiCreateOrderRequest`. Spring MVC validates the body before the handler
@@ -272,7 +277,7 @@ same constraint guarantees from the same generated annotations.
 | Error shape | 400 `VALIDATION_ERROR`, `{code,message}` unchanged; log line `api_validation_failed type=MethodArgumentNotValidException fields=[...]` |
 | Rejected body does not consume the key | `Phase4ApiTest.rejectedBodyDoesNotConsumeTheIdempotencyKey`: invalid body with key K → 400 and zero `idempotency_record` rows; retry with K and a valid body → 201 and one order |
 | Direct service callers | `Phase3PersistenceTest` invalid-body case still rejected through `bind(byte[])` |
-| Known limitation | Jackson still coerces `2.5` and `"2"` to `2` before validation runs; `2.5` is only stopped by the canonicalizer's non-integral guard and `"2"` is accepted as `quantity: 2`. Strict integer coercion is the remaining hardening item, not a validation-framework concern. |
+| Known limitation | Jackson still coerces `2.5` and `"2"` to `2` before validation runs; `2.5` is only stopped by the canonicalizer's non-integral guard and `"2"` is accepted as `quantity: 2`. Strict integer coercion is the remaining hardening item, not a validation-framework concern. **Resolved by `JacksonStrictnessConfig` in §17.** |
 | `mvn -q clean verify` | EXIT 0 — **85 tests, 0 failures, 0 errors, 1 skipped** |
 
 ## 17. Validated DTO projection as the hash input (2026-11-28)
@@ -301,3 +306,42 @@ existing idempotency records and client retries stay valid.
 Test count moved 85 → 82: six whitelist tests deleted, `objectKeysAreNormalizedToNfc` and
 `hashOfContractPayloadsIsStable` added in the common module, and
 `nonIntegerQuantityIsRejectedAtBinding` added to `Phase4ApiTest`.
+
+## 18. Post-refactor audit: error mapping and coverage gaps (2026-11-28)
+
+Scope: an independent re-check of §17 — re-run the suite, re-derive the pinned digests instead
+of trusting them, and probe the paths the suite did not touch. Four real defects surfaced; all
+are fixed and now guarded by tests.
+
+| Finding | Evidence | Fix |
+|---|---|---|
+| `415` reported as `500` | `POST /api/v1/orders` with `Content-Type: text/plain` → `500 INTERNAL_ERROR` plus an `api_unexpected_error` ERROR line with a stack trace. The catch-all `Exception` handler outranks `DefaultHandlerExceptionResolver`, so `HttpMediaTypeNotSupportedException` never reached it | `ApiExceptionHandler.handleUnexpected` first resolves `ErrorResponse`: a 4xx keeps its own status, logs `api_framework_rejected` at INFO, and reuses `VALIDATION_ERROR` because phase0 defines no dedicated 415/405 code. Only non-`ErrorResponse` faults still log a stack trace at 500 |
+| `405` reported as `500` | `PUT /api/v1/orders` → 500, same cause | same branch; `Phase4ApiTest.unsupportedMethodIsNotReportedAs500` |
+| key-length bound unverified | phase0/01 line 56 requires 400 for an out-of-range key; `validateKey` only had hand testing | `Phase4ApiTest.idempotencyKeyLengthBoundsAreEnforced`: 7 chars → 400, 129 chars → 400, exactly 8 → 201, and zero orders written |
+| `null` body on the byte-array path | JSON literal `null` binds to a null DTO, then `Validator.validate(null)` throws `IllegalArgumentException` instead of a validation error; `CreateOrderService.bind` already guarded this, `PaymentService` did not | explicit null guard returning `VALIDATION_ERROR` in `PaymentService.bindRequest` |
+
+Coverage gaps closed in the same pass:
+
+| Gap | Test |
+|---|---|
+| all-whitespace `itemId` (the only not-blank rule `minLength: 1` cannot express besides `customerName`) | 8th case in `Phase4ApiTest.contractConstraintsAreEnforcedByGeneratedDto` |
+| non-enum payment outcomes beyond a missing field | `invalidPaymentOutcomeIs400` now covers `{}`, `FOO`, `APPROVED`, `null`, asserting zero `PAY` records |
+| PAY-scope semantic equivalence | `Phase4ApiTest.paymentReplayIgnoresUndeclaredFields`: same key, retry adds `note` → two 200s, byte-identical bodies, one `PAY` record |
+
+Digest stability re-verified independently rather than trusting the constants: `sha256sum` of
+the canonical compact JSON reproduces `d9a9bf2b…`, `6bf2a61c…` and `52f83cfb…` exactly, which
+is what makes the §17 claim ("hash unchanged by the refactor") a measurement, not an assertion.
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **86 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
+| `customer-demo/scripts/smoke.mjs` | 27/27 checks, 2 rounds (create → modify → pay → receipt) against the rebuilt jar on port 18080 |
+| `owner-demo/scripts/smoke.mjs` | 42/42 checks, 9 simulated endpoints plus both real upstream proxies |
+| Per class | `Phase4ApiTest` 21, `Phase5OracleE2ETest` 13, `PricingEngineTest` 11, `PayloadCanonicalizerTest` 10, `Phase1StartupSmokeTest` 8, `Phase3PersistenceTest` 8, `MinorUnitsTest` 4, `PaymentStateMachineTest` 4, `ContractDtoCompatibilityTest` 3, `LoggingIntegrationTest` 3, `PostgresIntegrationTest` 1 skipped |
+| Wire contract | unchanged — no response shape, status code for business failures, or hash value moved |
+| Deliberate non-fix | `CreateOrderService.create(dto, …)` / `PaymentService.pay(dto, …)` trust their caller: validation happens at the web edge. A direct Java caller that passes an unvalidated DTO can still NPE on `getItems()`; unreachable over HTTP and documented as a precondition on the overload |
+
+Environment note: a `coffee-shop-app-1` compose stack from the earlier PostgreSQL verification
+still publishes port 8080 and owns the depleted demo stock, so the jar and both demo clients were
+run on 18080/3005 instead. The stale container is external to this repository and was left
+untouched; any `localhost:8080` run against it will see the old build.

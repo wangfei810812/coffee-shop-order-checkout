@@ -30,6 +30,11 @@ Replaying the same key with the same payload returns the **identical** JSON body
 create a second order. Reusing the key with a different quantity or item returns
 `409 IDEMPOTENCY_KEY_REUSED` and leaves the original order unchanged.
 
+"Same payload" is semantic, not byte-level: reordered JSON keys, reordered cart lines and
+undeclared fields (`clientTrace`, `items[].note`) all replay, because the key is compared over
+the validated request body's declared fields. `quantity` must be a JSON integer — `2.5`, `1.0`,
+`"2"` and `true` are rejected with `400 VALIDATION_ERROR` rather than coerced.
+
 ## 3. Get the order
 
 ```bash
@@ -90,6 +95,12 @@ supported in this slice).
 | `INSUFFICIENT_STOCK` | 409 | stock short at creation (advisory) or APPROVE |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | key reused with a different body/outcome |
 | `ORDER_NOT_PAID` | 409 | receipt requested before PAID |
+| `INTERNAL_ERROR` | 500 | unexpected fault only |
+
+Rejections Spring raises before the handler runs keep their own status — `415` for a non-JSON
+content type, `405` for an unsupported method, `404` for an unmapped path — and carry
+`VALIDATION_ERROR`, because phase0 registers no dedicated code for them. `500 INTERNAL_ERROR` is
+reserved for genuine faults, so a malformed client request never pages an on-call engineer.
 
 ## Observability
 
