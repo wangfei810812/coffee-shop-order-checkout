@@ -37,13 +37,17 @@ Two deliberate choices keep the shipped clients working without any change:
 
 - `OrderLine.name` and the deprecated `nameSnapshot` alias carry the same value;
   `Order.version` is exposed as a deprecated field. Both are declared in the contract
-  as compatibility fields. `ApiDtoMapper` populates them when mapping domain → DTO.
+  as compatibility fields. `ApiMapper` populates them when mapping domain → DTO.
 - `format: date-time` is mapped to `java.time.Instant` (not `OffsetDateTime`) so
   serialisation stays byte-identical to the previous `Instant.toString()` output.
 
-`ApiDtoMapper` maps stored response snapshots and domain objects onto the generated
-DTOs. `ContractDtoCompatibilityTest` guards both aliases, the date format, and
-byte-identical idempotency replay. Regenerating DTOs never changes the JSON clients see.
+`ApiMapper` is a MapStruct interface: its implementation is generated at compile time from
+typed domain records/objects, so there is no hand-written `JsonNode` traversal and a new
+schema field without a matching source fails the build. Request bodies stay raw bytes for the
+semantic idempotency hash; on replay the stored JSON snapshot is deserialised back into the
+typed aggregate and goes through the same mapper, keeping first-call and replay output
+byte-identical. `ContractDtoCompatibilityTest` guards both aliases, the date format, and
+byte-identical idempotency replay.
 
 ## Quick start (no Docker required — local verification profile)
 

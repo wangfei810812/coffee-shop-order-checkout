@@ -61,43 +61,56 @@ signatures; (C) generate models only and map them explicitly in the web layer.
 **Choice.** (C). A dedicated `api` Maven module runs `openapi-generator-maven-plugin` at
 `generate-sources` and emits models into `api/target/generated-sources` (gitignored) — no API
 interfaces, no supporting files. Only `app` depends on `api`, so domain modules stay
-framework-free. Controllers now return generated DTOs; `ApiDtoMapper` is the single place
-where domain objects and stored response snapshots become wire models.
+framework-free. The wire mapping is done by `ApiMapper`, a MapStruct interface whose
+implementation is generated at compile time from typed domain objects.
 
 Two details make this safe for the already-shipped demo clients:
 
 - The contract now declares `OrderLine.nameSnapshot` and `Order.version` as deprecated
   compatibility fields. The implementation had always emitted them and both demo clients
-  read them — the contract was the inaccurate artefact, not the code. `ApiDtoMapper` fills
-  `name` and `nameSnapshot` with the same value.
+  read them — the contract was the inaccurate artefact, not the code. `ApiMapper` sets
+  `name` and `nameSnapshot` from the same `PricedLine.nameSnapshot` via an explicit
+  `@Mapping`; `version` maps from the domain's optimistic-lock field.
 - `format: date-time` maps to `java.time.Instant`, not `OffsetDateTime`, so serialisation
-  stays byte-identical to the old `Instant.toString()` output.
+  stays byte-identical to the old `Instant.toString()` output (`write-dates-as-timestamps: false`).
 
 ```mermaid
 flowchart LR
     B[raw JSON bytes] --> J[JsonNode]
     J --> H[canonicalizer.hash<br/>semantic SHA-256]
-    J --> D[generated DTO<br/>typed binding]
-    H --> I[(idempotency_record)]
-    D --> M[ApiDtoMapper] --> R[wire JSON]
+    J --> D[domain parse<br/>typed draft]
+    H --> I[(idempotency_record<br/>response snapshot)]
+    D --> M[ApiMapper<br/>MapStruct compile-time] --> R[wire JSON]
+    I -. replay: readValue .-> M
 ```
 
-The hash reads the original `JsonNode`; DTO binding is a **sibling** branch, never the hash
-source. Re-serialising a DTO would coerce `1.0` to `1`, collapse explicit `null` into a
-missing field and drop unknown properties — three semantics the canonicalizer deliberately
-preserves (section 5).
+The hash reads the original `JsonNode`; domain parsing and DTO mapping are **sibling**
+branches, never derived from each other. Re-serialising a DTO would coerce `1.0` to `1`,
+collapse explicit `null` into a missing field and drop unknown properties — three semantics
+the canonicalizer deliberately preserves (section 5). On replay, the stored JSON snapshot
+is deserialised back into the typed aggregate and fed through the *same* `ApiMapper`, so
+first call and replay produce byte-identical JSON by construction rather than by a second
+hand-written code path.
 
-**Cost.** One extra module, one build plugin, generated code that must not be hand-edited,
-and an explicit field-mapping layer to maintain. Codegen earns its keep only when the contract
-changes often; at six endpoints a consistency test alone would have been cheaper. Option (B)
-was rejected because generated controller signatures would force `@RequestBody DTO`, removing
-the raw bytes the semantic hash needs.
+**Why MapStruct rather than hand-written mapping.** An earlier iteration mapped from
+`JsonNode` with a hand-written `ApiDtoMapper`; that is ~150 lines of `node.get(...).asText()`
+boilerplate with no compile-time drift detection, and it duplicates the field names already
+declared in the contract. MapStruct generates the field copying from typed records/objects,
+so adding a schema field without a matching source breaks the build. It is deliberately
+scoped to the *response* direction: request bodies stay raw bytes so the semantic hash keeps
+its lossless input, and error responses stay a stable `Map` (section 8).
 
-**Validation.** `mvn clean verify`: 75 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Cost.** One extra module, two build plugins (generator + MapStruct annotation processor),
+generated code that must not be hand-edited, and DTO carriers (`MenuView`, `PaidOrdersView`)
+for the two endpoints whose wire shape wraps several domain records. Option (B) was rejected
+because generated controller signatures would force `@RequestBody DTO`, removing the raw bytes
+the semantic hash needs.
+
+**Validation.** `mvn verify`: 75 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
-create/pay/receipt/owner responses and byte-identical idempotency replay. Both demo clients
-were re-run unchanged: customer-demo 27/27 checks, owner-demo 42/42 (including the two real
-upstream proxies).
+create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
+confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:
+customer-demo 27/27 checks, owner-demo 42/42 (including the two real upstream proxies).
 
 ## 3. Payment state machine (ADR-001, ADR-003)
 

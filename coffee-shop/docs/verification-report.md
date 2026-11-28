@@ -150,3 +150,20 @@ on them; regenerating DTOs no longer changes the JSON clients see.
 > would falsely report 123 tests / 2 skipped. The 75/1 figure above was verified on 2026-11-28
 > against the actual surefire reports (app 48, common 12, orders 11, payment 4; 1 skip in
 > `PostgresIntegrationTest`).
+
+## 10. MapStruct response mapping (2026-11-28)
+
+The hand-written `ApiDtoMapper` (which traversed `JsonNode`) was replaced by `ApiMapper`,
+a MapStruct interface generating field copies from typed domain records at compile time.
+`CreateResult` / `PayResult` now carry typed aggregates alongside the verbatim JSON snapshot;
+replay deserialises the snapshot and routes it through the same mapper.
+
+| Check | Result |
+|---|---|
+| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (unchanged from §9) |
+| Generated `ApiMapperImpl` | `name`/`nameSnapshot` both set from `nameSnapshot`; `version`, enums, nested lines and `Instant` all mapped; no `JsonNode` in source |
+| Live HTTP create replay (same key) | byte-identical responses, `name` + `nameSnapshot` both present |
+| Live HTTP pay replay (same key) | byte-identical responses, `outcome=APPROVED`, `paidAt` ISO-8601 |
+| Receipt | 2 lines, `paidAt=2026-11-28T05:03:57.431253Z` (Instant format preserved) |
+| `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
+| `owner-demo/scripts/smoke.mjs` | 42/42 checks, including the two real upstream proxies, zero client file changes |
