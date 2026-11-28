@@ -5,7 +5,6 @@ import com.springer.coffee.api.model.ApiCreateOrderRequest;
 import com.springer.coffee.api.model.ApiCreateOrderRequestItemsInner;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
-import com.springer.coffee.common.idempotency.CanonicalizationSchema;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
 import com.springer.coffee.common.logging.MdcContext;
 import com.springer.coffee.common.logging.MdcKeys;
@@ -47,10 +46,6 @@ public class CreateOrderService {
 
     private static final Logger log = LoggerFactory.getLogger(CreateOrderService.class);
 
-    /** Declared fields of CreateOrderRequest; undeclared fields do not affect idempotency. */
-    private static final CanonicalizationSchema CANONICAL_FIELDS = CanonicalizationSchema.of(
-            "customerName", "items", "items.itemId", "items.quantity");
-
     private final OrderRepository orders;
     private final CatalogRepository catalog;
     private final IdempotencyStore idempotency;
@@ -78,19 +73,20 @@ public class CreateOrderService {
     /** Convenience overload for direct callers that hold only the raw request bytes. */
     public CreateResult create(byte[] rawJson, String idemKey, String requestId) {
         validateKey(idemKey);
-        return create(bind(rawJson), rawJson, idemKey, requestId);
+        return create(bind(rawJson), idemKey, requestId);
     }
 
     /**
-     * @param dto       DTO bound by the controller from the same request body
-     * @param rawJson   exact request body bytes, used for the semantic hash
+     * @param dto       validated request DTO; its projection is the semantic identity
      * @param idemKey   CREATE-scope idempotency key
      * @param requestId correlation id for the log line
      */
-    public CreateResult create(ApiCreateOrderRequest dto, byte[] rawJson,
-                               String idemKey, String requestId) {
+    public CreateResult create(ApiCreateOrderRequest dto, String idemKey, String requestId) {
         validateKey(idemKey);
-        String hash = canonicalizer.hash(rawJson, CANONICAL_FIELDS);
+        // The validated DTO is the canonical payload: binding already dropped undeclared
+        // fields and rejected non-integer quantities, so hashing the projection compares
+        // exactly the declared field values.
+        String hash = canonicalizer.hash(mapper.valueToTree(dto));
 
         // Scope/key stay in MDC for every log line emitted by this call, including the
         // transaction callback; close() restores the previous request-only context.
@@ -173,12 +169,21 @@ public class CreateOrderService {
         return order;
     }
 
-    /** Binds raw bytes to the generated DTO without applying validation. */
+    /**
+     * Binds raw bytes to the generated DTO and applies the same generated constraints the
+     * controller's {@code @Valid @RequestBody} applies. HTTP callers are validated before
+     * reaching the service, so this exists for the direct byte-array entry point only.
+     */
     private ApiCreateOrderRequest bind(byte[] rawJson) {
         try {
             ApiCreateOrderRequest dto = mapper.readValue(rawJson, ApiCreateOrderRequest.class);
             if (dto == null) {
                 throw ApiException.validation("Request body must be a JSON object");
+            }
+            Set<ConstraintViolation<ApiCreateOrderRequest>> violations = validator.validate(dto);
+            if (!violations.isEmpty()) {
+                throw ApiException.validation("Request body violates the contract: "
+                        + violations.iterator().next().getPropertyPath());
             }
             return dto;
         } catch (java.io.IOException e) {
@@ -187,16 +192,11 @@ public class CreateOrderService {
     }
 
     /**
-     * Applies the generated DTO's bean-validation constraints plus the not-blank semantics
-     * that {@code minLength: 1} cannot express. Controller-bound DTOs and direct raw-byte
-     * callers converge here, so the contract stays the single source of truth.
+     * Converts an already-validated DTO into the domain draft. Bean Validation runs at the
+     * web edge ({@code @Valid}) or in {@link #bind(byte[])} for direct callers; what remains
+     * here is the not-blank semantics that {@code minLength: 1} cannot express.
      */
     private CreateDraft parseDraft(ApiCreateOrderRequest dto) {
-        Set<ConstraintViolation<ApiCreateOrderRequest>> violations = validator.validate(dto);
-        if (!violations.isEmpty()) {
-            throw ApiException.validation("Request body violates the contract: "
-                    + violations.iterator().next().getPropertyPath());
-        }
         // minLength: 1 does not exclude an all-whitespace string, so that semantic check
         // stays here rather than being encoded as a private contract literal.
         if (dto.getCustomerName().isBlank()) {

@@ -7,14 +7,15 @@ import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.orders.service.CreateOrderService;
+import jakarta.validation.Valid;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +25,7 @@ import java.util.UUID;
 
 /** Customer order endpoints: create (201), get by id (200/404). */
 @RestController
+@Validated
 @RequestMapping("/api/v1/orders")
 public class OrderController {
 
@@ -40,13 +42,12 @@ public class OrderController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiOrder> create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
-            @RequestBody ApiCreateOrderRequest dto,
-            @RequestAttribute(RawBodyCachingAdvice.RAW_BODY_ATTRIBUTE) byte[] raw) {
+            @Valid @RequestBody ApiCreateOrderRequest dto) {
         if (idemKey == null || idemKey.isBlank()) {
             throw ApiException.validation("Idempotency-Key header is required");
         }
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        CreateOrderService.CreateResult result = createService.create(dto, raw, idemKey, requestId);
+        CreateOrderService.CreateResult result = createService.create(dto, idemKey, requestId);
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toOrder(result.order()));
     }
 

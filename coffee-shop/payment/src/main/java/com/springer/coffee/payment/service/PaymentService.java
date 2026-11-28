@@ -5,7 +5,6 @@ import com.springer.coffee.api.model.ApiMockPaymentRequest;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.common.error.ApiErrorCode;
-import com.springer.coffee.common.idempotency.CanonicalizationSchema;
 import com.springer.coffee.common.idempotency.PayloadCanonicalizer;
 import com.springer.coffee.common.logging.MdcContext;
 import com.springer.coffee.common.logging.MdcKeys;
@@ -51,9 +50,6 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
-    /** Declared fields of MockPaymentRequest; undeclared fields do not affect idempotency. */
-    private static final CanonicalizationSchema CANONICAL_FIELDS = CanonicalizationSchema.of("outcome");
-
     private final OrderRepository orders;
     private final CatalogRepository catalog;
     private final IdempotencyStore idempotency;
@@ -78,9 +74,22 @@ public class PaymentService {
         this.tx = new TransactionTemplate(transactionManager);
     }
 
+    /** Convenience overload for direct callers that hold only the raw request bytes. */
     public PayResult pay(UUID orderId, byte[] rawJson, String idemKey, String requestId) {
+        return pay(orderId, bindRequest(rawJson), idemKey, requestId);
+    }
+
+    /**
+     * @param dto       validated request DTO; its projection is the semantic identity
+     * @param idemKey   PAY-scope idempotency key
+     * @param requestId correlation id for the log line
+     */
+    public PayResult pay(UUID orderId, ApiMockPaymentRequest dto, String idemKey, String requestId) {
         validateKey(idemKey);
-        String hash = canonicalizer.hash(rawJson, CANONICAL_FIELDS);
+        PaymentOutcome outcome = PaymentOutcome.valueOf(dto.getOutcome().name());
+        // The validated DTO is the canonical payload: only "outcome" is declared, so the
+        // projection compares exactly that field and drops anything else the client sent.
+        String hash = canonicalizer.hash(mapper.valueToTree(dto));
 
         try (MdcContext ignored = MdcContext.of()
                 .put(MdcKeys.ORDER_ID, orderId.toString())
@@ -96,7 +105,7 @@ public class PaymentService {
 
             try {
                 PaymentTxResult result =
-                        tx.execute(status -> payInTransaction(orderId, rawJson, idemKey, hash, requestId));
+                        tx.execute(status -> payInTransaction(orderId, outcome, idemKey, hash, requestId));
                 // Emit state-changing milestones only after the whole transaction commits.
                 if (result.transitioned()) {
                     log.info("payment_approved orderId={} version={} paidAt={}",
@@ -120,9 +129,8 @@ public class PaymentService {
         }
     }
 
-    private PaymentTxResult payInTransaction(UUID orderId, byte[] rawJson, String idemKey,
+    private PaymentTxResult payInTransaction(UUID orderId, PaymentOutcome outcome, String idemKey,
                                              String hash, String requestId) {
-        PaymentOutcome outcome = parseOutcome(rawJson);
 
         // Lock the order row first: all approvals of the same order serialise here.
         Order order = orders.lockByIdForUpdate(orderId)
@@ -163,21 +171,26 @@ public class PaymentService {
     private record PaymentTxResult(String json, String outcomeText, boolean transitioned, Order order) {}
 
     /**
-     * Binds the raw bytes to the contract-generated DTO: {@code @NotNull} and the generated
-     * outcome enum enforce the schema, so no contract literal is repeated in this method.
+     * Binds the raw bytes to the contract-generated DTO and applies its constraints. HTTP
+     * callers are already validated by {@code @Valid}; this serves the byte-array entry point.
      */
-    private PaymentOutcome parseOutcome(byte[] rawJson) {
+    private ApiMockPaymentRequest bindRequest(byte[] rawJson) {
         ApiMockPaymentRequest dto;
         try {
             dto = mapper.readValue(rawJson, ApiMockPaymentRequest.class);
         } catch (java.io.IOException | IllegalArgumentException e) {
             throw ApiException.validation("outcome must be APPROVE or DECLINE");
         }
+        // A JSON literal `null` binds to a null DTO; Validator.validate(null) would throw
+        // IllegalArgumentException instead of reporting a contract violation.
+        if (dto == null) {
+            throw ApiException.validation("Request body must be a JSON object");
+        }
         Set<ConstraintViolation<ApiMockPaymentRequest>> violations = validator.validate(dto);
         if (!violations.isEmpty()) {
             throw ApiException.validation("outcome must be APPROVE or DECLINE");
         }
-        return PaymentOutcome.valueOf(dto.getOutcome().name());
+        return dto;
     }
 
     private String writeResult(String outcome, Order order) {

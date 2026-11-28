@@ -5,8 +5,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -18,26 +16,26 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * Semantic canonicalization of a JSON payload, per phase0/05-idempotency-canonicalization.md.
+ * Semantic canonicalization of a request payload, per phase0/05-idempotency-canonicalization.md.
  *
- * <p>Rules applied recursively:
+ * <p>The input is the validated request DTO projected to a {@code JsonNode}, not the raw
+ * request bytes: binding plus Bean Validation already guarantee the shape, so the DTO is the
+ * canonical form and undeclared fields are gone by construction. Only the rules that a DTO
+ * cannot express are applied here:
  * <ol>
  *   <li>object keys sorted by Unicode code point;</li>
  *   <li>strings NFC-normalized;</li>
- *   <li>numbers must be integral (a decimal such as 1.0 is rejected rather than silently coerced);</li>
+ *   <li>numbers must be integral — defence in depth, since strict integer binding already
+ *       rejects {@code 1.0}, {@code 2.5} and {@code "2"} before validation runs;</li>
  *   <li>arrays whose elements are objects containing {@code itemId} are sorted by
  *       (itemId, quantity) — a cart is a set of lines, not an ordered sequence;</li>
  *   <li>other arrays keep their order;</li>
- *   <li>fields not declared by the endpoint's {@link CanonicalizationSchema} are discarded
- *       with a warning — undeclared fields are not part of semantic identity;</li>
  *   <li>the result is compact JSON, SHA-256 hashed, lowercase hex.</li>
  * </ol>
- * null and missing fields are distinct; required-field presence is a validation concern,
- * handled before canonicalization.
+ * null and missing fields are distinct here; for the two idempotent endpoints neither can
+ * reach this class, because {@code @NotNull} rejects both.
  */
 public final class PayloadCanonicalizer {
-
-    private static final Logger log = LoggerFactory.getLogger(PayloadCanonicalizer.class);
 
     private final ObjectMapper mapper;
 
@@ -45,24 +43,14 @@ public final class PayloadCanonicalizer {
         this.mapper = mapper;
     }
 
-    /** Normalization only, without endpoint field filtering. */
+    /** Returns the canonical compact JSON string. */
     public String canonicalJson(JsonNode input) {
-        return canonicalJson(input, CanonicalizationSchema.ALL);
-    }
-
-    /** Returns the canonical compact JSON string after applying the endpoint schema. */
-    public String canonicalJson(JsonNode input, CanonicalizationSchema schema) {
-        return write(canonicalize(input, "", schema));
-    }
-
-    /** Normalization only, without endpoint field filtering. */
-    public String hash(JsonNode input) {
-        return hash(input, CanonicalizationSchema.ALL);
+        return write(canonicalize(input));
     }
 
     /** Returns the lowercase SHA-256 hex of the canonical JSON bytes (UTF-8). */
-    public String hash(JsonNode input, CanonicalizationSchema schema) {
-        byte[] bytes = canonicalJson(input, schema).getBytes(StandardCharsets.UTF_8);
+    public String hash(JsonNode input) {
+        byte[] bytes = canonicalJson(input).getBytes(StandardCharsets.UTF_8);
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hashed = digest.digest(bytes);
@@ -76,21 +64,7 @@ public final class PayloadCanonicalizer {
         }
     }
 
-    /** Normalization only, without endpoint field filtering. */
-    public String hash(byte[] rawJson) {
-        return hash(rawJson, CanonicalizationSchema.ALL);
-    }
-
-    /** Convenience overload for callers holding raw JSON bytes and an endpoint schema. */
-    public String hash(byte[] rawJson, CanonicalizationSchema schema) {
-        try {
-            return hash(mapper.readTree(rawJson), schema);
-        } catch (java.io.IOException e) {
-            throw new IllegalArgumentException("Invalid JSON payload", e);
-        }
-    }
-
-    private JsonNode canonicalize(JsonNode node, String path, CanonicalizationSchema schema) {
+    private JsonNode canonicalize(JsonNode node) {
         if (node == null || node.isNull()) {
             return mapper.getNodeFactory().nullNode();
         }
@@ -117,19 +91,14 @@ public final class PayloadCanonicalizer {
             }
             names.sort(Comparator.comparing(name -> Normalizer.normalize(name, Normalizer.Form.NFC)));
             for (String name : names) {
-                String normalizedName = Normalizer.normalize(name, Normalizer.Form.NFC);
-                String childPath = path.isEmpty() ? normalizedName : path + "." + normalizedName;
-                if (!schema.allows(childPath)) {
-                    log.warn("canonicalization_unknown_field_ignored path={}", childPath);
-                    continue;
-                }
-                out.set(normalizedName, canonicalize(node.get(name), childPath, schema));
+                out.set(Normalizer.normalize(name, Normalizer.Form.NFC),
+                        canonicalize(node.get(name)));
             }
             return out;
         }
         if (node.isArray()) {
             List<JsonNode> elements = new ArrayList<>();
-            node.forEach(child -> elements.add(canonicalize(child, path, schema)));
+            node.forEach(child -> elements.add(canonicalize(child)));
             if (!elements.isEmpty() && elements.stream().allMatch(this::isCartLine)) {
                 elements.sort(Comparator
                         .comparing((JsonNode n) -> n.get("itemId").asText())

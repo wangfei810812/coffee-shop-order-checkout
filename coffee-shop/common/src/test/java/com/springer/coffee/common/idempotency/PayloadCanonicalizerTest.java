@@ -4,27 +4,29 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/**
+ * The canonicalizer now sees the validated DTO projection, so undeclared fields and
+ * non-integer quantities never reach it; these tests cover the rules a DTO cannot express.
+ */
 class PayloadCanonicalizerTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final PayloadCanonicalizer canonicalizer = new PayloadCanonicalizer(mapper);
 
-    private static final CanonicalizationSchema CREATE_SCHEMA = CanonicalizationSchema.of(
-            "customerName", "items", "items.itemId", "items.quantity");
-    private static final CanonicalizationSchema PAY_SCHEMA = CanonicalizationSchema.of("outcome");
+    private String hash(String json) throws Exception {
+        return canonicalizer.hash(mapper.readTree(json));
+    }
 
     @Test
     void keyOrderDoesNotAffectHash() throws Exception {
         String a = "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
         String b = "{\"items\":[{\"quantity\":2,\"itemId\":\"cappuccino\"}],\"customerName\":\"Alex\"}";
-        assertThat(canonicalizer.hash(a.getBytes(StandardCharsets.UTF_8)))
-                .isEqualTo(canonicalizer.hash(b.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hash(a)).isEqualTo(hash(b));
     }
 
     @Test
@@ -35,16 +37,14 @@ class PayloadCanonicalizerTest {
         String b = "{\"customerName\":\"Alex\",\"items\":["
                 + "{\"itemId\":\"croissant\",\"quantity\":1},"
                 + "{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        assertThat(canonicalizer.hash(a.getBytes(StandardCharsets.UTF_8)))
-                .isEqualTo(canonicalizer.hash(b.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hash(a)).isEqualTo(hash(b));
     }
 
     @Test
     void quantityChangeAffectsHash() throws Exception {
         String a = "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
         String b = "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":3}]}";
-        assertThat(canonicalizer.hash(a.getBytes(StandardCharsets.UTF_8)))
-                .isNotEqualTo(canonicalizer.hash(b.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hash(a)).isNotEqualTo(hash(b));
     }
 
     @Test
@@ -59,16 +59,24 @@ class PayloadCanonicalizerTest {
     void unicodeNfcNormalizationIsApplied() throws Exception {
         String nfd = "{\"customerName\":\"Cafe\u0301\",\"items\":[]}";
         String nfc = "{\"customerName\":\"Caf\u00e9\",\"items\":[]}";
-        assertThat(canonicalizer.hash(nfd.getBytes(StandardCharsets.UTF_8)))
-                .isEqualTo(canonicalizer.hash(nfc.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hash(nfd)).isEqualTo(hash(nfc));
+    }
+
+    @Test
+    void objectKeysAreNormalizedToNfc() throws Exception {
+        String nfd = "{\"cafe\u0301\":1}";
+        String nfc = "{\"caf\u00e9\":1}";
+        assertThat(Normalizer.isNormalized(nfd, Normalizer.Form.NFD)).isTrue();
+        assertThat(hash(nfd)).isEqualTo(hash(nfc));
     }
 
     @Test
     void nullAndMissingAreDistinct() throws Exception {
+        // Both are rejected by @NotNull at the endpoints; this pins the canonicalizer's own
+        // contract for callers that hash a tree directly.
         String explicitNull = "{\"customerName\":null,\"items\":[]}";
         String missing = "{\"items\":[]}";
-        assertThat(canonicalizer.hash(explicitNull.getBytes(StandardCharsets.UTF_8)))
-                .isNotEqualTo(canonicalizer.hash(missing.getBytes(StandardCharsets.UTF_8)));
+        assertThat(hash(explicitNull)).isNotEqualTo(hash(missing));
     }
 
     @Test
@@ -79,62 +87,22 @@ class PayloadCanonicalizerTest {
 
     @Test
     void hashIs64LowercaseHex() throws Exception {
-        String hash = canonicalizer.hash("{}".getBytes(StandardCharsets.UTF_8));
-        assertThat(hash).matches("[0-9a-f]{64}");
+        assertThat(hash("{}")).matches("[0-9a-f]{64}");
     }
 
+    /**
+     * Switching the hash input from raw bytes to the DTO projection must not change the value:
+     * stored idempotency records and client retries rely on it. These digests were produced by
+     * the pre-refactor raw-tree implementation for the same semantic payloads.
+     */
     @Test
-    void undeclaredFieldsAreIgnoredBySchema() throws Exception {
-        String base = "{\"customerName\":\"Alex\",\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        String withExtras = "{\"customerName\":\"Alex\",\"clientTrace\":\"a\",\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2,\"note\":\"foam\"}]}";
-        assertThat(canonicalizer.hash(base.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA))
-                .isEqualTo(canonicalizer.hash(withExtras.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA));
-    }
-
-    @Test
-    void differentUndeclaredFieldValuesDoNotAffectHash() throws Exception {
-        String a = "{\"customerName\":\"Alex\",\"clientTrace\":\"a\",\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        String b = "{\"customerName\":\"Alex\",\"clientTrace\":\"b\",\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        assertThat(canonicalizer.hash(a.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA))
-                .isEqualTo(canonicalizer.hash(b.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA));
-    }
-
-    @Test
-    void undeclaredFieldsAreNotCanonicalizedOrValidated() {
-        String withDecimalExtra = "{\"customerName\":\"Alex\",\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2}],\"clientTrace\":1.0}";
-        assertThatCode(() -> canonicalizer.hash(
-                withDecimalExtra.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA))
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    void paymentSchemaIgnoresUndeclaredFields() throws Exception {
-        String base = "{\"outcome\":\"APPROVE\"}";
-        String withExtra = "{\"outcome\":\"APPROVE\",\"clientTrace\":\"x\"}";
-        assertThat(canonicalizer.hash(base.getBytes(StandardCharsets.UTF_8), PAY_SCHEMA))
-                .isEqualTo(canonicalizer.hash(withExtra.getBytes(StandardCharsets.UTF_8), PAY_SCHEMA));
-    }
-
-    @Test
-    void nullAndMissingRemainDistinctUnderSchema() throws Exception {
-        String explicitNull = "{\"customerName\":null,\"items\":["
-                + "{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        String missing = "{\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":2}]}";
-        assertThat(canonicalizer.hash(explicitNull.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA))
-                .isNotEqualTo(canonicalizer.hash(missing.getBytes(StandardCharsets.UTF_8), CREATE_SCHEMA));
-    }
-
-    @Test
-    void nfcNormalizedKeyStillMatchesWhitelist() throws Exception {
-        CanonicalizationSchema schema = CanonicalizationSchema.of("caf\u00e9");
-        String nfd = "{\"cafe\u0301\":1}";
-        String nfc = "{\"caf\u00e9\":1}";
-        assertThat(canonicalizer.hash(nfd.getBytes(StandardCharsets.UTF_8), schema))
-                .isEqualTo(canonicalizer.hash(nfc.getBytes(StandardCharsets.UTF_8), schema));
+    void hashOfContractPayloadsIsStable() throws Exception {
+        assertThat(hash("{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":2}]}"))
+                .isEqualTo("d9a9bf2b3a9adcdff0c023a5ba5115d2e7e7f0d1641806a827999c565858ea0d");
+        assertThat(hash("{\"customerName\":\"Alex\",\"items\":["
+                + "{\"itemId\":\"cappuccino\",\"quantity\":2},{\"itemId\":\"cookie\",\"quantity\":1}]}"))
+                .isEqualTo("6bf2a61c7e473cf27b3010ec9d941389083d72b149b1c0f7bfd0f7a77971dd24");
+        assertThat(hash("{\"outcome\":\"APPROVE\"}"))
+                .isEqualTo("52f83cfb47b871476f9fe8e0592551185f2565762b64a68b89d2d570410a2846");
     }
 }

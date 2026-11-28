@@ -48,17 +48,18 @@ stays byte-identical to the previous `Instant.toString()` output.
 
 `ApiMapper` is a MapStruct interface: its implementation is generated at compile time from
 typed domain records/objects, so there is no hand-written `JsonNode` traversal and a new
-schema field without a matching source fails the build. Request bodies stay raw bytes for the
-semantic idempotency hash; on replay the stored JSON snapshot is deserialised back into the
-typed aggregate and goes through the same mapper, keeping first-call and replay output
-byte-identical. `ContractDtoCompatibilityTest` guards both aliases, the date format, and
-byte-identical idempotency replay.
+schema field without a matching source fails the build. Request bodies are bound to generated
+DTOs with `@Valid`; the validated DTO's projection is the semantic idempotency hash input, so
+undeclared fields and non-integer quantities never reach the hash. On replay the stored JSON
+snapshot is deserialised back into the typed aggregate and goes through the same mapper,
+keeping first-call and replay output byte-identical. `ContractDtoCompatibilityTest` guards both
+aliases, the date format, and byte-identical idempotency replay.
 
 ## Quick start (no Docker required — local verification profile)
 
 ```bash
 cd coffee-shop
-mvn clean verify                      # compiles + 84 tests (1 Testcontainers test skips without Docker)
+mvn clean verify                      # compiles + 82 tests (1 Testcontainers test skips without Docker)
 mvn -q -DskipTests install             # installs sibling modules into the local Maven repo
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 # service on http://localhost:8080
@@ -231,5 +232,5 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
 | 7 — interview prep | DONE | English term cards, 8 predicted deep questions, rehearsal checklist |
 
-`mvn clean verify`: **84 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
+`mvn clean verify`: **82 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
 requires a Docker daemon). See `docs/verification-report.md` for the full run record.

@@ -2,16 +2,22 @@ package com.springer.coffee.app.web;
 
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -39,6 +45,31 @@ public class ApiExceptionHandler {
         log.info("api_validation_failed type={}", e.getClass().getSimpleName());
         return response(400, ApiErrorCode.VALIDATION_ERROR.code(),
                 ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
+    }
+
+    /**
+     * Bean Validation failures raised by {@code @Valid @RequestBody} (and by {@code @Validated}
+     * on method parameters). Only field paths are logged: rejected values may be customer data.
+     * The response stays the contract's generic VALIDATION_ERROR envelope.
+     */
+    @ExceptionHandler({MethodArgumentNotValidException.class, BindException.class,
+            ConstraintViolationException.class, HandlerMethodValidationException.class})
+    public ResponseEntity<Map<String, Object>> handleConstraintViolation(Exception e) {
+        log.info("api_validation_failed type={} fields={}", e.getClass().getSimpleName(), violatedFields(e));
+        return response(400, ApiErrorCode.VALIDATION_ERROR.code(),
+                ApiErrorCode.VALIDATION_ERROR.defaultMessage(), Map.of());
+    }
+
+    private static List<String> violatedFields(Exception e) {
+        if (e instanceof BindException bind) {
+            return bind.getBindingResult().getFieldErrors().stream()
+                    .map(FieldError::getField).distinct().sorted().toList();
+        }
+        if (e instanceof ConstraintViolationException violations) {
+            return violations.getConstraintViolations().stream()
+                    .map(v -> v.getPropertyPath().toString()).distinct().sorted().toList();
+        }
+        return List.of();
     }
 
     @ExceptionHandler(Exception.class)

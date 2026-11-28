@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>84 tests + demo smokes]
+    A --> V[Verification<br/>82 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -81,61 +81,73 @@ serialisation stays byte-identical to the old `Instant.toString()` output
 
 ```mermaid
 flowchart LR
-    B[raw JSON bytes] --> A[RawBodyCachingAdvice]
-    A --> J[JsonNode]
-    A --> C[@RequestBody DTO]
-    J --> H[canonicalizer.hash<br/>semantic SHA-256]
+    B[request body] --> C["@Valid @RequestBody<br/>strict binding + Bean Validation"]
+    C --> P[DTO → JsonNode projection]
     C --> D[domain parse<br/>typed draft]
+    P --> H[canonicalizer.hash<br/>semantic SHA-256]
     H --> I[(idempotency_record<br/>response snapshot)]
     D --> M[ApiMapper<br/>MapStruct compile-time] --> R[wire JSON]
     I -. replay: readValue .-> M
 ```
 
-The hash reads the original `JsonNode`; domain parsing and DTO mapping are **sibling**
-branches, never derived from each other. Re-serialising a DTO would coerce `1.0` to `1`
-and collapse explicit `null` into a missing field — two semantics the canonicalizer
-deliberately preserves (section 5). Undeclared fields are the exception: they are dropped
-by the endpoint's `CanonicalizationSchema` whitelist before hashing, with a warning, as
-required by phase0/05 step 5. On replay, the stored JSON snapshot
-is deserialised back into the typed aggregate and fed through the *same* `ApiMapper`, so
-first call and replay produce byte-identical JSON by construction rather than by a second
-hand-written code path.
+The validated DTO **is** the canonical payload. Binding already drops undeclared fields and
+rejects non-integer quantities, and `@NotNull`/`@Size` guarantee that neither `null` nor a
+missing field can reach the hash — so hashing the DTO projection compares exactly the declared
+field values and nothing else. The canonicalizer keeps the three rules a DTO cannot express:
+NFC-normalized strings and keys, sorted object keys, and cart lines sorted by
+`(itemId, quantity)`. On replay, the stored JSON snapshot is deserialised back into the typed
+aggregate and fed through the *same* `ApiMapper`, so first call and replay produce
+byte-identical JSON by construction rather than by a second hand-written code path.
+
+Hashing the projection is not a semantic change: for every contract-compliant body the digest
+is identical to the earlier raw-tree implementation (`PayloadCanonicalizerTest` pins all three
+contract payloads), which is what lets existing idempotency records stay valid.
 
 **Why MapStruct rather than hand-written mapping.** An earlier iteration mapped from
 `JsonNode` with a hand-written `ApiDtoMapper`; that is ~150 lines of `node.get(...).asText()`
 boilerplate with no compile-time drift detection, and it duplicates the field names already
 declared in the contract. MapStruct generates the field copying from typed records/objects,
 so adding a schema field without a matching source breaks the build. It is deliberately
-scoped to the *response* direction: request bodies are bound to generated DTOs in the
-controller, but `RawBodyCachingAdvice` captures the exact bytes before binding so the
-semantic hash keeps its lossless input; error responses stay a stable `Map` (section 8).
+scoped to the *response* direction: request bodies are bound to generated DTOs and validated
+with `@Valid`, and their projection is the hash input; error responses stay a stable `Map`
+(section 8).
 
 **Cost.** One extra module, two build plugins (generator + MapStruct annotation processor),
 generated code that must not be hand-edited, and DTO carriers (`MenuView`, `PaidOrdersView`)
-for the two endpoints whose wire shape wraps several domain records. The earlier objection to
-a typed `@RequestBody` signature — losing the raw bytes — is resolved by `RawBodyCachingAdvice`;
-we still generate models only, so no generated controller interface constrains the method shape.
+for the two endpoints whose wire shape wraps several domain records. A typed `@RequestBody`
+signature needs no raw-byte cache: the hash reads the validated DTO, so we still generate
+models only and no generated controller interface constrains the method shape.
 
 **Request-side constraints.** With `useBeanValidation=true` the same generator emits
 `@NotNull`, `@Size`, `@Min`, `@Max` and cascading `@Valid` from the schema, so required fields,
-`customerName: 1..80`, non-empty `items` and `quantity: 1..20` now have one source of truth in
-the contract instead of duplicated service literals. `OrderController#create` now takes
-`@RequestBody ApiCreateOrderRequest`; `RawBodyCachingAdvice` stores the original bytes as a
-request attribute, which the controller passes alongside the DTO via `@RequestAttribute`.
-The service runs `Validator.validate(...)` on the DTO and maps violations to the same
-`VALIDATION_ERROR` (400) envelope. Direct raw-byte callers bind and then converge on the same
-validate method, so HTTP and service tests still share one validation path.
+`customerName: 1..80`, non-empty `items` and `quantity: 1..20` have one source of truth in
+the contract instead of duplicated service literals. `OrderController#create` takes
+`@Valid @RequestBody ApiCreateOrderRequest` on a `@Validated` controller, so Spring MVC
+validates the body before the handler runs and `MethodArgumentNotValidException` maps to the
+same `VALIDATION_ERROR` (400) envelope. Because validation happens at the edge, a rejected
+request never reaches the idempotency store: the caller can retry the same key with a
+corrected body. `PaymentController#pay` uses the same shape with `ApiMockPaymentRequest`.
 
-The hash side uses a matching `CanonicalizationSchema` whitelist declared next to each service:
-`CREATE` keeps `customerName`, `items`, `items.itemId`, `items.quantity`; `PAY` keeps `outcome`.
-It is the hash counterpart of the generated DTO: validation and semantic equality read the
-same declared field set, while undeclared fields are ignored by both rather than causing a
-false `IDEMPOTENCY_KEY_REUSED`.
+The service keeps an explicit `Validator.validate(...)` on its byte-array entry points, which
+bypass the web layer: same generated annotations, same envelope, one rule set with two entry
+points rather than two sources of truth. Only all-whitespace strings need an explicit semantic
+check because `minLength: 1` cannot express "not blank".
+
+**Where each rule is enforced.** Validation sees the bound value, not the wire literal, so the
+`type: integer` declaration cannot rely on `@Min`/`@Max` alone. `JacksonStrictnessConfig` sets
+`CoercionAction.Fail` for float, string and boolean input to integer targets: `2.5`, `1.0`,
+`"2"` and `true` now fail while binding, before validation and before the hash. Three layers,
+three jobs — binding enforces the declared JSON type, Bean Validation enforces presence and
+range, and the canonicalizer enforces semantic equality.
+
+There is no separate hash whitelist: the DTO's declared fields *are* the whitelist, because
+undeclared fields never survive binding. This replaces the earlier `CanonicalizationSchema`
+plus its warning log; phase0/05 step 5 (undeclared fields excluded) still holds, only the
+mechanism moved from an explicit path list to the generated model.
 The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
-it contains only generated models, no web adapter. Only all-whitespace strings need an explicit
-semantic check because `minLength: 1` cannot express "not blank".
+it contains only generated models, no web adapter.
 
-**Validation.** `mvn verify`: 84 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Validation.** `mvn verify`: 82 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
 confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:

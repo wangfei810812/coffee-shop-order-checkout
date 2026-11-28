@@ -218,7 +218,7 @@ the contract's `OrderLine.name` and no longer emits either extra field.
 | `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped**; two new `Phase4ApiTest` cases lock the contract constraints and invalid payment outcome to 400 |
 | Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |
 
-## 14. Schema whitelist for semantic idempotency (2026-11-28)
+## 14. Schema whitelist for semantic idempotency (2026-11-28, superseded by §17)
 
 phase0/05 step 5 requires undeclared fields to be excluded from the idempotency hash.
 `CanonicalizationSchema` declares per-endpoint dot-separated paths; `PayloadCanonicalizer`
@@ -234,7 +234,7 @@ normalization, key sorting, cart-line sorting and hashing. `CREATE` keeps `custo
 | `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
 | Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |
 
-## 15. Typed request body on OrderController#create (2026-11-28)
+## 15. Typed request body on OrderController#create (2026-11-28, superseded by §17)
 
 `OrderController#create` now takes `@RequestBody ApiCreateOrderRequest` instead of
 `HttpServletRequest`. `RawBodyCachingAdvice` (a `RequestBodyAdvice`) stores the exact request
@@ -250,3 +250,54 @@ converges on the same validation method, so direct service callers are unchanged
 | Validation path | `Phase4ApiTest` contract-violation cases still return 400; validation remains in the service for both HTTP and direct callers |
 | Wire contract | strict fixture field set and byte-identical replay unchanged (`ContractDtoCompatibilityTest`) |
 | `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
+
+## 16. Annotation-driven request validation (2026-11-28)
+
+Validation moved from an explicit `Validator.validate(...)` call in the service to the
+declarative form: `OrderController` is `@Validated` and `create` takes
+`@Valid @RequestBody ApiCreateOrderRequest`. Spring MVC validates the body before the handler
+method runs, so an invalid request is rejected before the semantic hash, the transaction and
+the idempotency insert. `ApiExceptionHandler` gained `MethodArgumentNotValidException`,
+`BindException`, `ConstraintViolationException` and `HandlerMethodValidationException` mappings
+that keep the contract's generic `VALIDATION_ERROR` (400) envelope and log field paths only —
+never the rejected values.
+
+`CreateOrderService.parseDraft` now only applies the not-blank semantics; the `Validator` is
+used in `bind(byte[])`, the entry point that bypasses MVC, so direct service callers keep the
+same constraint guarantees from the same generated annotations.
+
+| Check | Result |
+|---|---|
+| Controller | `@Validated` class, `@Valid @RequestBody ApiCreateOrderRequest dto`; raw bytes still injected via `@RequestAttribute` |
+| Error shape | 400 `VALIDATION_ERROR`, `{code,message}` unchanged; log line `api_validation_failed type=MethodArgumentNotValidException fields=[...]` |
+| Rejected body does not consume the key | `Phase4ApiTest.rejectedBodyDoesNotConsumeTheIdempotencyKey`: invalid body with key K → 400 and zero `idempotency_record` rows; retry with K and a valid body → 201 and one order |
+| Direct service callers | `Phase3PersistenceTest` invalid-body case still rejected through `bind(byte[])` |
+| Known limitation | Jackson still coerces `2.5` and `"2"` to `2` before validation runs; `2.5` is only stopped by the canonicalizer's non-integral guard and `"2"` is accepted as `quantity: 2`. Strict integer coercion is the remaining hardening item, not a validation-framework concern. |
+| `mvn -q clean verify` | EXIT 0 — **85 tests, 0 failures, 0 errors, 1 skipped** |
+
+## 17. Validated DTO projection as the hash input (2026-11-28)
+
+Supersedes §14 and §15. Once `@Valid` guarantees the payload shape, the DTO *is* the canonical
+form: undeclared fields are gone, quantities are integers, and `@NotNull`/`@Size` make `null`
+and missing unreachable. Both services therefore hash `mapper.valueToTree(dto)` instead of the
+raw request bytes.
+
+Hash stability was verified before switching: for every contract-compliant body the projection
+digest equals the previous raw-tree digest (`d9a9bf2b…`, `6bf2a61c…`, `52f83cfb…`), so
+existing idempotency records and client retries stay valid.
+
+| Check | Result |
+|---|---|
+| Removed | `CanonicalizationSchema`, the schema-pruning branch and `canonicalization_unknown_field_ignored` warning, `RawBodyCachingAdvice`, the `@RequestAttribute byte[] raw` parameter, `PayloadCanonicalizer.hash(byte[]…)` overloads |
+| Added | `JacksonStrictnessConfig`: `CoercionAction.Fail` for float/string/boolean → integer. Without it, `2.5` is truncated to `2` before validation and would be accepted silently |
+| Hash stability | `PayloadCanonicalizerTest.hashOfContractPayloadsIsStable` pins the three contract payload digests to the pre-refactor values |
+| Undeclared fields | `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity`: different extra fields and reordered keys/lines → two 201s, byte-identical bodies, one order, one `CREATE` record |
+| Non-integer quantity | `Phase4ApiTest.nonIntegerQuantityIsRejectedAtBinding`: `2.5`, `1.0`, `"2"`, `true` → 400 `VALIDATION_ERROR`, zero orders |
+| PAY endpoint | `PaymentController#pay` now takes `@Valid @RequestBody ApiMockPaymentRequest`; `PaymentService.pay(dto, …)` hashes `{"outcome":"…"}` |
+| Wire contract | unchanged — `ContractDtoCompatibilityTest` still guards the field set, `Instant` format and byte-identical replay |
+| Demo clients | re-run against the refactored API: customer-demo 27/27 (two rounds, 409 on modified payload with the same key) and owner-demo 42/42 (including both real upstream proxies) |
+| `mvn -q clean verify` | EXIT 0 — **82 tests, 0 failures, 0 errors, 1 skipped** |
+
+Test count moved 85 → 82: six whitelist tests deleted, `objectKeysAreNormalizedToNfc` and
+`hashOfContractPayloadsIsStable` added in the common module, and
+`nonIntegerQuantityIsRejectedAtBinding` added to `Phase4ApiTest`.

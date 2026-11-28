@@ -124,6 +124,53 @@ class Phase4ApiTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
     }
 
+    /**
+     * Bean Validation runs at the web edge, before the controller body executes, so a rejected
+     * request never reaches the idempotency store: the key survives and can still be used.
+     */
+    @Test
+    void rejectedBodyDoesNotConsumeTheIdempotencyKey() throws Exception {
+        String invalid = "{\"customerName\":\"Alex\",\"items\":["
+                + "{\"itemId\":\"cappuccino\",\"quantity\":0}]}";
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "rejected-then-retry")
+                        .contentType(MediaType.APPLICATION_JSON).content(invalid))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class))
+                .isZero();
+
+        mvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "rejected-then-retry")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * The contract declares {@code quantity: integer}. Jackson would otherwise truncate
+     * {@code 2.5} to 2 and parse {@code "2"}; both must fail while binding, before Bean
+     * Validation (which only sees the coerced value) and before any idempotency record.
+     */
+    @Test
+    void nonIntegerQuantityIsRejectedAtBinding() throws Exception {
+        String[] bodies = {
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":2.5}]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":1.0}]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":\"2\"}]}",
+                "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":true}]}"
+        };
+        for (int i = 0; i < bodies.length; i++) {
+            mvc.perform(post("/api/v1/orders")
+                            .header("Idempotency-Key", "coerced-quantity-" + i)
+                            .contentType(MediaType.APPLICATION_JSON).content(bodies[i]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+    }
+
     @Test
     void invalidPaymentOutcomeIs400() throws Exception {
         String id = createOrder("api-pay-invalid-order");

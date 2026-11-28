@@ -171,7 +171,8 @@ class Phase5OracleE2ETest {
         assertThat(original.get("lines").get(0).get("quantity").asInt()).isEqualTo(2);
     }
 
-    // phase0/05 step 5: undeclared fields are not part of semantic identity.
+    // phase0/05 step 5: undeclared fields are not part of semantic identity. Binding drops
+    // them, so the DTO projection (the hash input) never contains them.
     @Test
     void undeclaredFieldsDoNotChangeIdempotencyIdentity() throws Exception {
         String firstBody = "{\"customerName\":\"Alex\",\"clientTrace\":\"a\",\"items\":["
