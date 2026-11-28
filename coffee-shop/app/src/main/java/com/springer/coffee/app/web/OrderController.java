@@ -29,14 +29,16 @@ import java.util.UUID;
 @RequestMapping("/api/v1/orders")
 public class OrderController {
 
-    private final CreateOrderService createService;
-    private final OrderRepository orders;
-    private final ApiMapper mapper;
+    private final CreateOrderService createOrderService;
+    private final OrderRepository orderRepository;
+    private final ApiMapper apiMapper;
 
-    public OrderController(CreateOrderService createService, OrderRepository orders, ApiMapper mapper) {
-        this.createService = createService;
-        this.orders = orders;
-        this.mapper = mapper;
+    public OrderController(CreateOrderService createOrderService,
+                           OrderRepository orderRepository,
+                           ApiMapper apiMapper) {
+        this.createOrderService = createOrderService;
+        this.orderRepository = orderRepository;
+        this.apiMapper = apiMapper;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -47,17 +49,17 @@ public class OrderController {
             throw ApiException.validation("Idempotency-Key header is required");
         }
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        CreateOrderService.CreateResult result = createService.create(dto, idemKey, requestId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toOrder(result.order()));
+        CreateOrderService.CreateResult result = createOrderService.create(dto, idemKey, requestId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(apiMapper.toOrder(result.order()));
     }
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiOrder> get(@PathVariable String orderId) {
         UUID id = parseId(orderId);
-        Order order = orders.findById(id)
+        Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
-        return ResponseEntity.ok(mapper.toOrder(order));
+        return ResponseEntity.ok(apiMapper.toOrder(order));
     }
 
     private static UUID parseId(String raw) {

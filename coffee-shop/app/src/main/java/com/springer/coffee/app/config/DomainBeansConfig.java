@@ -11,13 +11,13 @@ import org.springframework.context.annotation.Configuration;
 public class DomainBeansConfig {
 
     @Bean
-    public PayloadCanonicalizer payloadCanonicalizer(ObjectMapper mapper) {
-        return new PayloadCanonicalizer(mapper);
+    public PayloadCanonicalizer payloadCanonicalizer(ObjectMapper objectMapper) {
+        return new PayloadCanonicalizer(objectMapper);
     }
 
     @Bean
-    public OwnerAuthenticator ownerAuthenticator(AppStartupProperties properties) {
+    public OwnerAuthenticator ownerAuthenticator(AppStartupProperties appStartupProperties) {
         return new OwnerAuthenticator(
-                properties.getOwnerUsername(), properties.getOwnerPasswordVerifier());
+                appStartupProperties.getOwnerUsername(), appStartupProperties.getOwnerPasswordVerifier());
     }
 }

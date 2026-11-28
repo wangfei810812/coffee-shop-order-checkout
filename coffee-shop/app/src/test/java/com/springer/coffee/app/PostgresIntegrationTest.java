@@ -46,10 +46,10 @@ class PostgresIntegrationTest {
         registry.add("coffee.profile", () -> "testcontainers");
     }
 
-    @Autowired CreateOrderService createService;
-    @Autowired PaymentService payService;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ObjectMapper mapper;
+    @Autowired CreateOrderService createOrderService;
+    @Autowired PaymentService paymentService;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ObjectMapper objectMapper;
 
     private byte[] body(String json) {
         return json.getBytes(StandardCharsets.UTF_8);
@@ -60,17 +60,17 @@ class PostgresIntegrationTest {
         String createBody = "{\"customerName\":\"Alex\",\"items\":["
                 + "{\"itemId\":\"cappuccino\",\"quantity\":2},"
                 + "{\"itemId\":\"croissant\",\"quantity\":1}]}";
-        var created = createService.create(body(createBody), "pg-create-001", "req-pg-1");
+        var created = createOrderService.create(body(createBody), "pg-create-001", "req-pg-1");
         assertThat(created.status()).isEqualTo(201);
         assertThat(created.orderJson()).contains("\"totalMinor\":1150");
 
-        UUID id = UUID.fromString(mapper.readTree(created.orderJson()).get("id").asText());
-        var paid = payService.pay(id, body("{\"outcome\":\"APPROVE\"}"), "pg-pay-001", "req-pg-2");
+        UUID id = UUID.fromString(objectMapper.readTree(created.orderJson()).get("id").asText());
+        var paid = paymentService.pay(id, body("{\"outcome\":\"APPROVE\"}"), "pg-pay-001", "req-pg-2");
         assertThat(paid.resultJson()).contains("\"outcome\":\"APPROVED\"");
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class)).isEqualTo(8);
 
-        Integer paidCount = jdbc.queryForObject(
+        Integer paidCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM orders WHERE status='PAID' AND paid_at IS NOT NULL", Integer.class);
         assertThat(paidCount).isEqualTo(1);
     }

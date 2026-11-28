@@ -35,12 +35,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("local")
 class Phase3PersistenceTest {
 
-    @Autowired CreateOrderService createService;
-    @Autowired PaymentService payService;
-    @Autowired OrderRepository orders;
-    @Autowired IdempotencyStore idempotency;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ObjectMapper mapper;
+    @Autowired CreateOrderService createOrderService;
+    @Autowired PaymentService paymentService;
+    @Autowired OrderRepository orderRepository;
+    @Autowired IdempotencyStore idempotencyStore;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ObjectMapper objectMapper;
 
     private static final String CREATE_BODY =
             "{\"customerName\":\"Alex\",\"items\":["
@@ -49,10 +49,10 @@ class Phase3PersistenceTest {
 
     @BeforeEach
     void reset() {
-        jdbc.update("DELETE FROM idempotency_record");
-        jdbc.update("DELETE FROM order_line");
-        jdbc.update("DELETE FROM orders");
-        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+        jdbcTemplate.update("DELETE FROM idempotency_record");
+        jdbcTemplate.update("DELETE FROM order_line");
+        jdbcTemplate.update("DELETE FROM orders");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = CASE id "
                 + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
     }
 
@@ -62,7 +62,7 @@ class Phase3PersistenceTest {
 
     private String orderJson(String result) {
         try {
-            return mapper.readTree(result).toString();
+            return objectMapper.readTree(result).toString();
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -70,7 +70,7 @@ class Phase3PersistenceTest {
 
     private UUID orderId(String createResultJson) {
         try {
-            return UUID.fromString(mapper.readTree(createResultJson).get("id").asText());
+            return UUID.fromString(objectMapper.readTree(createResultJson).get("id").asText());
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -78,11 +78,11 @@ class Phase3PersistenceTest {
 
     @Test
     void create_persistsExactPriceSnapshotAndDoesNotTouchStock() {
-        var result = createService.create(body(CREATE_BODY), "create-snapshot-01", "req-1");
+        var result = createOrderService.create(body(CREATE_BODY), "create-snapshot-01", "req-1");
         assertThat(result.status()).isEqualTo(201);
 
         UUID id = orderId(result.orderJson());
-        var order = orders.findById(id).orElseThrow();
+        var order = orderRepository.findById(id).orElseThrow();
         assertThat(order.customerName()).isEqualTo("Alex");
         assertThat(order.subtotalMinor()).isEqualTo(1250L);
         assertThat(order.discountMinor()).isEqualTo(100L);
@@ -91,38 +91,38 @@ class Phase3PersistenceTest {
         assertThat(order.paidAt()).isNull();
         assertThat(order.lines()).hasSize(2);
 
-        Integer cappuccinoStock = jdbc.queryForObject(
+        Integer cappuccinoStock = jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class);
         assertThat(cappuccinoStock).isEqualTo(10);
-        Integer croissantStock = jdbc.queryForObject(
+        Integer croissantStock = jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='croissant'", Integer.class);
         assertThat(croissantStock).isEqualTo(8);
     }
 
     @Test
     void duplicateCreateSameKeyReplaysOriginalResponse() {
-        var first = createService.create(body(CREATE_BODY), "create-dup-01", "req-1");
-        var second = createService.create(body(CREATE_BODY), "create-dup-01", "req-2");
+        var first = createOrderService.create(body(CREATE_BODY), "create-dup-01", "req-1");
+        var second = createOrderService.create(body(CREATE_BODY), "create-dup-01", "req-2");
 
         assertThat(second.orderJson()).isEqualTo(first.orderJson());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_record "
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record "
                 + "WHERE scope='CREATE'", Integer.class)).isEqualTo(1);
     }
 
     @Test
     void sameKeyDifferentPayloadConflictsAndOriginalOrderUnchanged() {
-        var first = createService.create(body(CREATE_BODY), "create-conflict-01", "req-1");
+        var first = createOrderService.create(body(CREATE_BODY), "create-conflict-01", "req-1");
         String different = "{\"customerName\":\"Alex\",\"items\":["
                 + "{\"itemId\":\"cappuccino\",\"quantity\":3}]}";
 
-        assertThatThrownBy(() -> createService.create(body(different), "create-conflict-01", "req-2"))
+        assertThatThrownBy(() -> createOrderService.create(body(different), "create-conflict-01", "req-2"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).errorCode())
                         .isEqualTo(ApiErrorCode.IDEMPOTENCY_KEY_REUSED));
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
-        var order = orders.findById(orderId(first.orderJson())).orElseThrow();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        var order = orderRepository.findById(orderId(first.orderJson())).orElseThrow();
         assertThat(order.lines().get(0).quantity()).isEqualTo(2);
     }
 
@@ -130,49 +130,49 @@ class Phase3PersistenceTest {
     void invalidCreateLeavesNoOrderAndNoSuccessCommand() {
         String bad = "{\"customerName\":\"Alex\",\"items\":["
                 + "{\"itemId\":\"cappuccino\",\"quantity\":21}]}";
-        assertThatThrownBy(() -> createService.create(body(bad), "create-invalid-01", "req-1"))
+        assertThatThrownBy(() -> createOrderService.create(body(bad), "create-invalid-01", "req-1"))
                 .isInstanceOf(ApiException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class)).isZero();
     }
 
     @Test
     void declinedPaymentIsNonDestructive() {
-        UUID id = orderId(createService.create(body(CREATE_BODY), "pay-decline-order", "req-1").orderJson());
+        UUID id = orderId(createOrderService.create(body(CREATE_BODY), "pay-decline-order", "req-1").orderJson());
         String decline = "{\"outcome\":\"DECLINE\"}";
-        var result = payService.pay(id, body(decline), "pay-decline-01", "req-2");
+        var result = paymentService.pay(id, body(decline), "pay-decline-01", "req-2");
 
         assertThat(result.resultJson()).contains("\"outcome\":\"DECLINED\"");
-        var order = orders.findById(id).orElseThrow();
+        var order = orderRepository.findById(id).orElseThrow();
         assertThat(order.status().name()).isEqualTo("PENDING_PAYMENT");
         assertThat(order.version()).isZero();
         assertThat(order.paidAt()).isNull();
         assertThat(stock("cappuccino")).isEqualTo(10);
         assertThat(stock("croissant")).isEqualTo(8);
-        assertThat(idempotency.find("PAY", "pay-decline-01")).isPresent();
+        assertThat(idempotencyStore.find("PAY", "pay-decline-01")).isPresent();
     }
 
     @Test
     void approvedPaymentDeductsExactlyOnceEvenWithDifferentRetryKeys() {
-        UUID id = orderId(createService.create(body(CREATE_BODY), "pay-approve-order", "req-1").orderJson());
+        UUID id = orderId(createOrderService.create(body(CREATE_BODY), "pay-approve-order", "req-1").orderJson());
         String approve = "{\"outcome\":\"APPROVE\"}";
 
-        var first = payService.pay(id, body(approve), "pay-approve-01", "req-2");
+        var first = paymentService.pay(id, body(approve), "pay-approve-01", "req-2");
         assertThat(first.resultJson()).contains("\"outcome\":\"APPROVED\"");
         assertThat(stock("cappuccino")).isEqualTo(8);
         assertThat(stock("croissant")).isEqualTo(7);
 
-        var retrySameKey = payService.pay(id, body(approve), "pay-approve-01", "req-3");
+        var retrySameKey = paymentService.pay(id, body(approve), "pay-approve-01", "req-3");
         assertThat(retrySameKey.resultJson()).isEqualTo(first.resultJson());
 
-        var retryDifferentKey = payService.pay(id, body(approve), "pay-approve-02", "req-4");
+        var retryDifferentKey = paymentService.pay(id, body(approve), "pay-approve-02", "req-4");
         assertThat(retryDifferentKey.resultJson()).contains("\"outcome\":\"APPROVED\"");
 
         // Late DECLINE with yet another key must not roll back PAID.
-        var lateDecline = payService.pay(id, body("{\"outcome\":\"DECLINE\"}"), "pay-approve-03", "req-5");
+        var lateDecline = paymentService.pay(id, body("{\"outcome\":\"DECLINE\"}"), "pay-approve-03", "req-5");
         assertThat(lateDecline.resultJson()).contains("\"outcome\":\"APPROVED\"");
 
-        var order = orders.findById(id).orElseThrow();
+        var order = orderRepository.findById(id).orElseThrow();
         assertThat(order.status().name()).isEqualTo("PAID");
         assertThat(order.version()).isEqualTo(1);
         assertThat(order.paidAt()).isNotNull();
@@ -182,10 +182,10 @@ class Phase3PersistenceTest {
 
     @Test
     void lastItemRace_allowsAtMostOneWinnerAndNeverNegativeStock() throws Exception {
-        jdbc.update("UPDATE menu_item SET available_stock = 1 WHERE id='cookie'");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = 1 WHERE id='cookie'");
         String oneCookie = "{\"customerName\":\"A\",\"items\":[{\"itemId\":\"cookie\",\"quantity\":1}]}";
-        UUID idA = orderId(createService.create(body(oneCookie), "race-create-a", "req-a").orderJson());
-        UUID idB = orderId(createService.create(body(oneCookie), "race-create-b", "req-b").orderJson());
+        UUID idA = orderId(createOrderService.create(body(oneCookie), "race-create-a", "req-a").orderJson());
+        UUID idB = orderId(createOrderService.create(body(oneCookie), "race-create-b", "req-b").orderJson());
         String approve = "{\"outcome\":\"APPROVE\"}";
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -195,7 +195,7 @@ class Phase3PersistenceTest {
             futures.add(pool.submit(() -> {
                 start.await();
                 try {
-                    payService.pay(id, body(approve), "race-pay-" + id, "req-" + id);
+                    paymentService.pay(id, body(approve), "race-pay-" + id, "req-" + id);
                     return "APPROVED";
                 } catch (ApiException e) {
                     return e.errorCode().code();
@@ -211,20 +211,20 @@ class Phase3PersistenceTest {
 
         assertThat(outcomes).containsExactlyInAnyOrder("APPROVED", "INSUFFICIENT_STOCK");
         assertThat(stock("cookie")).isZero();
-        assertThat(orders.findById(idA).orElseThrow().status().name()).isNotEqualTo(
-                orders.findById(idB).orElseThrow().status().name());
-        assertThat(jdbc.queryForObject(
+        assertThat(orderRepository.findById(idA).orElseThrow().status().name()).isNotEqualTo(
+                orderRepository.findById(idB).orElseThrow().status().name());
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM orders WHERE status='PAID'", Integer.class)).isEqualTo(1);
     }
 
     @Test
     void paidQueueIsSortedByPaidAtThenOrderNumber() {
-        UUID a = orderId(createService.create(body(CREATE_BODY), "queue-create-a", "req-a").orderJson());
-        UUID b = orderId(createService.create(body(CREATE_BODY), "queue-create-b", "req-b").orderJson());
-        payService.pay(a, body("{\"outcome\":\"APPROVE\"}"), "queue-pay-a", "req-c");
-        payService.pay(b, body("{\"outcome\":\"APPROVE\"}"), "queue-pay-b", "req-d");
+        UUID a = orderId(createOrderService.create(body(CREATE_BODY), "queue-create-a", "req-a").orderJson());
+        UUID b = orderId(createOrderService.create(body(CREATE_BODY), "queue-create-b", "req-b").orderJson());
+        paymentService.pay(a, body("{\"outcome\":\"APPROVE\"}"), "queue-pay-a", "req-c");
+        paymentService.pay(b, body("{\"outcome\":\"APPROVE\"}"), "queue-pay-b", "req-d");
 
-        List<com.springer.coffee.orders.domain.Order> queue = orders.findPaidQueue();
+        List<com.springer.coffee.orders.domain.Order> queue = orderRepository.findPaidQueue();
         assertThat(queue).hasSize(2);
         // Both paidAt values are distinct Instants; ordering must be ascending.
         assertThat(queue.get(0).paidAt()).isBeforeOrEqualTo(queue.get(1).paidAt());
@@ -234,7 +234,7 @@ class Phase3PersistenceTest {
     }
 
     private int stock(String itemId) {
-        Integer value = jdbc.queryForObject(
+        Integer value = jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id=?", Integer.class, itemId);
         return value == null ? -1 : value;
     }

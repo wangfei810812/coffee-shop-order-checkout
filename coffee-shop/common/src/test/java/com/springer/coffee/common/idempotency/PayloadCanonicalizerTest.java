@@ -15,11 +15,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class PayloadCanonicalizerTest {
 
-    private final ObjectMapper mapper = new ObjectMapper();
-    private final PayloadCanonicalizer canonicalizer = new PayloadCanonicalizer(mapper);
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final PayloadCanonicalizer payloadCanonicalizer = new PayloadCanonicalizer(objectMapper);
 
     private String hash(String json) throws Exception {
-        return canonicalizer.hash(mapper.readTree(json));
+        return payloadCanonicalizer.hash(objectMapper.readTree(json));
     }
 
     @Test
@@ -49,8 +49,8 @@ class PayloadCanonicalizerTest {
 
     @Test
     void decimalNumberIsRejectedRatherThanCoerced() throws Exception {
-        JsonNode node = mapper.readTree("{\"quantity\":1.0}");
-        assertThatThrownBy(() -> canonicalizer.hash(node))
+        JsonNode node = objectMapper.readTree("{\"quantity\":1.0}");
+        assertThatThrownBy(() -> payloadCanonicalizer.hash(node))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Non-integral");
     }
@@ -81,8 +81,8 @@ class PayloadCanonicalizerTest {
 
     @Test
     void canonicalJsonIsCompactAndSorted() throws Exception {
-        JsonNode node = mapper.readTree("{\"b\":1,\"a\":2}");
-        assertThat(canonicalizer.canonicalJson(node)).isEqualTo("{\"a\":2,\"b\":1}");
+        JsonNode node = objectMapper.readTree("{\"b\":1,\"a\":2}");
+        assertThat(payloadCanonicalizer.canonicalJson(node)).isEqualTo("{\"a\":2,\"b\":1}");
     }
 
     @Test

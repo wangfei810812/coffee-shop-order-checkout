@@ -29,10 +29,10 @@ public class OwnerBasicAuthFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(OwnerBasicAuthFilter.class);
 
-    private final OwnerAuthenticator authenticator;
+    private final OwnerAuthenticator ownerAuthenticator;
 
-    public OwnerBasicAuthFilter(OwnerAuthenticator authenticator) {
-        this.authenticator = authenticator;
+    public OwnerBasicAuthFilter(OwnerAuthenticator ownerAuthenticator) {
+        this.ownerAuthenticator = ownerAuthenticator;
     }
 
     @Override
@@ -53,7 +53,7 @@ public class OwnerBasicAuthFilter extends OncePerRequestFilter {
                             StandardCharsets.UTF_8);
                     int colon = decoded.indexOf(':');
                     if (colon > 0) {
-                        authenticated = authenticator.matches(
+                        authenticated = ownerAuthenticator.matches(
                                 decoded.substring(0, colon), decoded.substring(colon + 1));
                         reason = authenticated ? null : "invalid_credentials";
                     } else {

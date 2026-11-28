@@ -19,22 +19,24 @@ import java.util.Map;
 @RequestMapping("/api/v1/menu")
 public class MenuController {
 
-    private final CatalogRepository catalog;
-    private final AppStartupProperties properties;
-    private final ApiMapper mapper;
+    private final CatalogRepository catalogRepository;
+    private final AppStartupProperties appStartupProperties;
+    private final ApiMapper apiMapper;
 
-    public MenuController(CatalogRepository catalog, AppStartupProperties properties, ApiMapper mapper) {
-        this.catalog = catalog;
-        this.properties = properties;
-        this.mapper = mapper;
+    public MenuController(CatalogRepository catalogRepository,
+                          AppStartupProperties appStartupProperties,
+                          ApiMapper apiMapper) {
+        this.catalogRepository = catalogRepository;
+        this.appStartupProperties = appStartupProperties;
+        this.apiMapper = apiMapper;
     }
 
     @GetMapping
     public ApiMenu getMenu() {
         // One read of each table: category names come from the category row, not from a
         // translation table in code, so an owner can rename a section without a deploy.
-        Map<String, Category> categoriesById = catalog.findAllCategories();
-        Map<String, MenuItem> itemsById = catalog.findAllItems();
+        Map<String, Category> categoriesById = catalogRepository.findAllCategories();
+        Map<String, MenuItem> itemsById = catalogRepository.findAllItems();
 
         // Only advertise sections that actually have items; the FK guarantees the
         // category row exists, so the id fallback is defensive only.
@@ -47,9 +49,9 @@ public class MenuController {
         List<MenuItem> items = itemsById.values().stream()
                 .sorted(Comparator.comparing(MenuItem::id))
                 .toList();
-        List<ComboOffer> offers = catalog.findActiveOffers();
+        List<ComboOffer> offers = catalogRepository.findActiveOffers();
 
-        return mapper.toMenu(new ApiMapper.MenuView(
-                properties.getCurrency(), categories, items, offers));
+        return apiMapper.toMenu(new ApiMapper.MenuView(
+                appStartupProperties.getCurrency(), categories, items, offers));
     }
 }

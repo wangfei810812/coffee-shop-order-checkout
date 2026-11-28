@@ -19,12 +19,12 @@ import java.util.UUID;
 @RequestMapping("/api/v1/orders")
 public class ReceiptController {
 
-    private final OrderRepository orders;
-    private final ApiMapper mapper;
+    private final OrderRepository orderRepository;
+    private final ApiMapper apiMapper;
 
-    public ReceiptController(OrderRepository orders, ApiMapper mapper) {
-        this.orders = orders;
-        this.mapper = mapper;
+    public ReceiptController(OrderRepository orderRepository, ApiMapper apiMapper) {
+        this.orderRepository = orderRepository;
+        this.apiMapper = apiMapper;
     }
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -35,7 +35,7 @@ public class ReceiptController {
         } catch (IllegalArgumentException e) {
             throw ApiException.validation("orderId must be a UUID");
         }
-        Order order = orders.findById(id)
+        Order order = orderRepository.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
         if (!order.isPaid()) {
@@ -43,6 +43,6 @@ public class ReceiptController {
                     ApiErrorCode.ORDER_NOT_PAID,
                     "Receipt is available only after confirmed payment.");
         }
-        return ResponseEntity.ok(mapper.toReceipt(order));
+        return ResponseEntity.ok(apiMapper.toReceipt(order));
     }
 }

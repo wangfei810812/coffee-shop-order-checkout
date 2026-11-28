@@ -19,14 +19,14 @@ public class IdempotencyStore {
     public record Record(String scope, String key, String payloadHash, String resourceId,
                          int responseStatus, String responseSnapshot, String requestId, Instant createdAt) {}
 
-    private final JdbcTemplate jdbc;
+    private final JdbcTemplate jdbcTemplate;
 
-    public IdempotencyStore(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public IdempotencyStore(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public Optional<Record> find(String scope, String key) {
-        return jdbc.query("SELECT scope, idem_key, payload_hash, resource_id, response_status, "
+        return jdbcTemplate.query("SELECT scope, idem_key, payload_hash, resource_id, response_status, "
                         + "response_snapshot, request_id, created_at "
                         + "FROM idempotency_record WHERE scope = ? AND idem_key = ?",
                 (rs, rowNum) -> new Record(
@@ -60,7 +60,7 @@ public class IdempotencyStore {
     public void insert(String scope, String key, String payloadHash, String resourceId,
                        int responseStatus, String responseSnapshot, String requestId) {
         try {
-            jdbc.update("INSERT INTO idempotency_record (scope, idem_key, payload_hash, resource_id, "
+            jdbcTemplate.update("INSERT INTO idempotency_record (scope, idem_key, payload_hash, resource_id, "
                             + "response_status, response_snapshot, request_id, created_at) "
                             + "VALUES (?,?,?,?,?,?,?,?)",
                     scope, key, payloadHash, resourceId, responseStatus,

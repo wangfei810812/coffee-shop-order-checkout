@@ -50,28 +50,28 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
-    private final OrderRepository orders;
-    private final CatalogRepository catalog;
-    private final IdempotencyStore idempotency;
-    private final PayloadCanonicalizer canonicalizer;
-    private final ObjectMapper mapper;
+    private final OrderRepository orderRepository;
+    private final CatalogRepository catalogRepository;
+    private final IdempotencyStore idempotencyStore;
+    private final PayloadCanonicalizer payloadCanonicalizer;
+    private final ObjectMapper objectMapper;
     private final Validator validator;
-    private final TransactionTemplate tx;
+    private final TransactionTemplate transactionTemplate;
 
-    public PaymentService(OrderRepository orders,
-                          CatalogRepository catalog,
-                          IdempotencyStore idempotency,
-                          PayloadCanonicalizer canonicalizer,
-                          ObjectMapper mapper,
+    public PaymentService(OrderRepository orderRepository,
+                          CatalogRepository catalogRepository,
+                          IdempotencyStore idempotencyStore,
+                          PayloadCanonicalizer payloadCanonicalizer,
+                          ObjectMapper objectMapper,
                           Validator validator,
                           PlatformTransactionManager transactionManager) {
-        this.orders = orders;
-        this.catalog = catalog;
-        this.idempotency = idempotency;
-        this.canonicalizer = canonicalizer;
-        this.mapper = mapper;
+        this.orderRepository = orderRepository;
+        this.catalogRepository = catalogRepository;
+        this.idempotencyStore = idempotencyStore;
+        this.payloadCanonicalizer = payloadCanonicalizer;
+        this.objectMapper = objectMapper;
         this.validator = validator;
-        this.tx = new TransactionTemplate(transactionManager);
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     /** Convenience overload for direct callers that hold only the raw request bytes. */
@@ -89,7 +89,7 @@ public class PaymentService {
         PaymentOutcome outcome = PaymentOutcome.valueOf(dto.getOutcome().name());
         // The validated DTO is the canonical payload: only "outcome" is declared, so the
         // projection compares exactly that field and drops anything else the client sent.
-        String hash = canonicalizer.hash(mapper.valueToTree(dto));
+        String hash = payloadCanonicalizer.hash(objectMapper.valueToTree(dto));
 
         try (MdcContext ignored = MdcContext.of()
                 .put(MdcKeys.ORDER_ID, orderId.toString())
@@ -97,15 +97,15 @@ public class PaymentService {
                 .put(MdcKeys.IDEM_KEY, idemKey)) {
             log.debug("payment_started hash={}", hash);
 
-            String replay = idempotency.replayOrThrow("PAY", idemKey, hash);
+            String replay = idempotencyStore.replayOrThrow("PAY", idemKey, hash);
             if (replay != null) {
                 log.info("payment_idempotency_replay hash={}", hash);
                 return typedResult(200, replay);
             }
 
             try {
-                PaymentTxResult result =
-                        tx.execute(status -> payInTransaction(orderId, outcome, idemKey, hash, requestId));
+                PaymentTxResult result = transactionTemplate.execute(
+                        status -> payInTransaction(orderId, outcome, idemKey, hash, requestId));
                 // Emit state-changing milestones only after the whole transaction commits.
                 if (result.transitioned()) {
                     log.info("payment_approved orderId={} version={} paidAt={}",
@@ -118,7 +118,7 @@ public class PaymentService {
                 }
                 return new PayResult(200, result.outcomeText(), result.order(), result.json());
             } catch (DuplicateKeyException concurrentWinner) {
-                String stored = idempotency.replayOrThrow("PAY", idemKey, hash);
+                String stored = idempotencyStore.replayOrThrow("PAY", idemKey, hash);
                 if (stored == null) {
                     log.warn("payment_idempotency_race_unresolved hash={}", hash);
                     throw concurrentWinner;
@@ -133,7 +133,7 @@ public class PaymentService {
                                              String hash, String requestId) {
 
         // Lock the order row first: all approvals of the same order serialise here.
-        Order order = orders.lockByIdForUpdate(orderId)
+        Order order = orderRepository.lockByIdForUpdate(orderId)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
 
@@ -144,9 +144,9 @@ public class PaymentService {
         if (decision.shouldTransition()) {
             List<String> itemIds = order.lines().stream().map(l -> l.itemId()).toList();
             // Lock inventory in a deterministic order to avoid deadlock with other baskets.
-            catalog.lockItemsForUpdate(itemIds);
+            catalogRepository.lockItemsForUpdate(itemIds);
             for (var line : order.lines()) {
-                if (!catalog.decrementIfAvailable(line.itemId(), line.quantity())) {
+                if (!catalogRepository.decrementIfAvailable(line.itemId(), line.quantity())) {
                     log.warn("payment_stock_shortage itemId={} requested={}",
                             line.itemId(), line.quantity());
                     throw ApiException.insufficientStock(
@@ -154,17 +154,17 @@ public class PaymentService {
                 }
             }
             Instant paidAt = Instant.now();
-            if (!orders.transitionToPaid(orderId, paidAt, order.version())) {
+            if (!orderRepository.transitionToPaid(orderId, paidAt, order.version())) {
                 throw new IllegalStateException("Concurrent transition detected; transaction must roll back");
             }
-            current = orders.findById(orderId).orElseThrow();
+            current = orderRepository.findById(orderId).orElseThrow();
         }
 
         String outcomeText = decision.replayOutcome() != null
                 ? decision.replayOutcome()
                 : (outcome.isApprove() ? "APPROVED" : "DECLINED");
         String json = writeResult(outcomeText, current);
-        idempotency.insert("PAY", idemKey, hash, orderId.toString(), 200, json, requestId);
+        idempotencyStore.insert("PAY", idemKey, hash, orderId.toString(), 200, json, requestId);
         return new PaymentTxResult(json, outcomeText, decision.shouldTransition(), current);
     }
 
@@ -177,7 +177,7 @@ public class PaymentService {
     private ApiMockPaymentRequest bindRequest(byte[] rawJson) {
         ApiMockPaymentRequest dto;
         try {
-            dto = mapper.readValue(rawJson, ApiMockPaymentRequest.class);
+            dto = objectMapper.readValue(rawJson, ApiMockPaymentRequest.class);
         } catch (java.io.IOException | IllegalArgumentException e) {
             throw ApiException.validation("outcome must be APPROVE or DECLINE");
         }
@@ -195,10 +195,10 @@ public class PaymentService {
 
     private String writeResult(String outcome, Order order) {
         try {
-            var root = mapper.createObjectNode();
+            var root = objectMapper.createObjectNode();
             root.put("outcome", outcome);
-            root.set("order", mapper.valueToTree(order));
-            return mapper.writeValueAsString(root);
+            root.set("order", objectMapper.valueToTree(order));
+            return objectMapper.writeValueAsString(root);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize payment result", e);
         }
@@ -207,9 +207,9 @@ public class PaymentService {
     /** Rebuild typed values from a stored snapshot so replay takes the same DTO path. */
     private PayResult typedResult(int status, String snapshot) {
         try {
-            var root = mapper.readTree(snapshot);
+            var root = objectMapper.readTree(snapshot);
             String outcome = root.get("outcome").asText();
-            Order order = mapper.treeToValue(root.get("order"), Order.class);
+            Order order = objectMapper.treeToValue(root.get("order"), Order.class);
             return new PayResult(status, outcome, order, snapshot);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot read stored payment snapshot", e);

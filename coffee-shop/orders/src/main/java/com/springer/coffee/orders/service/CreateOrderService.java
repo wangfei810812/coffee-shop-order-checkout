@@ -46,28 +46,28 @@ public class CreateOrderService {
 
     private static final Logger log = LoggerFactory.getLogger(CreateOrderService.class);
 
-    private final OrderRepository orders;
-    private final CatalogRepository catalog;
-    private final IdempotencyStore idempotency;
-    private final PayloadCanonicalizer canonicalizer;
-    private final ObjectMapper mapper;
+    private final OrderRepository orderRepository;
+    private final CatalogRepository catalogRepository;
+    private final IdempotencyStore idempotencyStore;
+    private final PayloadCanonicalizer payloadCanonicalizer;
+    private final ObjectMapper objectMapper;
     private final Validator validator;
-    private final TransactionTemplate tx;
+    private final TransactionTemplate transactionTemplate;
 
-    public CreateOrderService(OrderRepository orders,
-                              CatalogRepository catalog,
-                              IdempotencyStore idempotency,
-                              PayloadCanonicalizer canonicalizer,
-                              ObjectMapper mapper,
+    public CreateOrderService(OrderRepository orderRepository,
+                              CatalogRepository catalogRepository,
+                              IdempotencyStore idempotencyStore,
+                              PayloadCanonicalizer payloadCanonicalizer,
+                              ObjectMapper objectMapper,
                               Validator validator,
                               PlatformTransactionManager transactionManager) {
-        this.orders = orders;
-        this.catalog = catalog;
-        this.idempotency = idempotency;
-        this.canonicalizer = canonicalizer;
-        this.mapper = mapper;
+        this.orderRepository = orderRepository;
+        this.catalogRepository = catalogRepository;
+        this.idempotencyStore = idempotencyStore;
+        this.payloadCanonicalizer = payloadCanonicalizer;
+        this.objectMapper = objectMapper;
         this.validator = validator;
-        this.tx = new TransactionTemplate(transactionManager);
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     /** Convenience overload for direct callers that hold only the raw request bytes. */
@@ -86,7 +86,7 @@ public class CreateOrderService {
         // The validated DTO is the canonical payload: binding already dropped undeclared
         // fields and rejected non-integer quantities, so hashing the projection compares
         // exactly the declared field values.
-        String hash = canonicalizer.hash(mapper.valueToTree(dto));
+        String hash = payloadCanonicalizer.hash(objectMapper.valueToTree(dto));
 
         // Scope/key stay in MDC for every log line emitted by this call, including the
         // transaction callback; close() restores the previous request-only context.
@@ -95,17 +95,17 @@ public class CreateOrderService {
                 .put(MdcKeys.IDEM_KEY, idemKey)) {
             log.debug("create_order_started hash={}", hash);
 
-            String replay = idempotency.replayOrThrow("CREATE", idemKey, hash);
+            String replay = idempotencyStore.replayOrThrow("CREATE", idemKey, hash);
             if (replay != null) {
                 log.info("create_idempotency_replay hash={}", hash);
                 return new CreateResult(201, readOrder(replay), replay);
             }
 
             try {
-                Created created = tx.execute(status -> {
+                Created created = transactionTemplate.execute(status -> {
                     Order order = createInTransaction(dto);
                     String json = write(order);
-                    idempotency.insert("CREATE", idemKey, hash, order.id().toString(), 201, json, requestId);
+                    idempotencyStore.insert("CREATE", idemKey, hash, order.id().toString(), 201, json, requestId);
                     return new Created(order, json);
                 });
                 // Log after commit: a rolled-back transaction must never appear as created.
@@ -116,7 +116,7 @@ public class CreateOrderService {
             } catch (DuplicateKeyException concurrentWinner) {
                 // Another request with the same key won the INSERT race. Re-read to decide
                 // between a legitimate replay and a payload conflict.
-                String stored = idempotency.replayOrThrow("CREATE", idemKey, hash);
+                String stored = idempotencyStore.replayOrThrow("CREATE", idemKey, hash);
                 if (stored == null) {
                     log.warn("create_idempotency_race_unresolved hash={}", hash);
                     throw concurrentWinner;
@@ -131,7 +131,7 @@ public class CreateOrderService {
         CreateDraft draft = parseDraft(dto);
 
         // Advisory stock check only: no inventory write at creation (ADR-001).
-        var items = catalog.findAllItems();
+        var items = catalogRepository.findAllItems();
         for (PricingEngine.LineInput line : draft.lines()) {
             if (!items.containsKey(line.itemId())) {
                 throw new ApiException(
@@ -143,18 +143,18 @@ public class CreateOrderService {
                         com.springer.coffee.common.error.ApiErrorCode.ITEM_UNAVAILABLE,
                         "Item is currently not sellable: " + line.itemId());
             }
-            if (catalog.availableStock(line.itemId()) < line.quantity()) {
+            if (catalogRepository.availableStock(line.itemId()) < line.quantity()) {
                 throw ApiException.insufficientStock(
                         "Requested quantity is not available for " + line.itemId());
             }
         }
 
         PricingEngine.Breakdown breakdown =
-                PricingEngine.price(draft.lines(), items, catalog.findActiveOffers());
+                PricingEngine.price(draft.lines(), items, catalogRepository.findActiveOffers());
 
         Order order = new Order(
                 UUID.randomUUID(),
-                orders.nextOrderNumber(),
+                orderRepository.nextOrderNumber(),
                 draft.customerName(),
                 OrderStatus.PENDING_PAYMENT,
                 breakdown.currency(),
@@ -165,7 +165,7 @@ public class CreateOrderService {
                 0,
                 Instant.now(),
                 null);
-        orders.insert(order);
+        orderRepository.insert(order);
         return order;
     }
 
@@ -176,7 +176,7 @@ public class CreateOrderService {
      */
     private ApiCreateOrderRequest bind(byte[] rawJson) {
         try {
-            ApiCreateOrderRequest dto = mapper.readValue(rawJson, ApiCreateOrderRequest.class);
+            ApiCreateOrderRequest dto = objectMapper.readValue(rawJson, ApiCreateOrderRequest.class);
             if (dto == null) {
                 throw ApiException.validation("Request body must be a JSON object");
             }
@@ -218,7 +218,7 @@ public class CreateOrderService {
 
     private String write(Order order) {
         try {
-            return mapper.writeValueAsString(order);
+            return objectMapper.writeValueAsString(order);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize order", e);
         }
@@ -227,7 +227,7 @@ public class CreateOrderService {
     /** Rebuild the typed aggregate from a stored snapshot so replay takes the same DTO path. */
     private Order readOrder(String snapshot) {
         try {
-            return mapper.readValue(snapshot, Order.class);
+            return objectMapper.readValue(snapshot, Order.class);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot read stored order snapshot", e);
         }

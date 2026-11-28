@@ -24,12 +24,12 @@ import java.util.UUID;
 @RequestMapping("/api/v1/orders")
 public class PaymentController {
 
-    private final PaymentService payService;
-    private final ApiMapper mapper;
+    private final PaymentService paymentService;
+    private final ApiMapper apiMapper;
 
-    public PaymentController(PaymentService payService, ApiMapper mapper) {
-        this.payService = payService;
-        this.mapper = mapper;
+    public PaymentController(PaymentService paymentService, ApiMapper apiMapper) {
+        this.paymentService = paymentService;
+        this.apiMapper = apiMapper;
     }
 
     @PostMapping(value = "/{orderId}/payments/mock",
@@ -48,8 +48,8 @@ public class PaymentController {
             throw ApiException.validation("orderId must be a UUID");
         }
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        PaymentService.PayResult result = payService.pay(id, dto, idemKey, requestId);
+        PaymentService.PayResult result = paymentService.pay(id, dto, idemKey, requestId);
         return ResponseEntity.status(result.status())
-                .body(mapper.toPaymentResult(result.outcome(), result.order()));
+                .body(apiMapper.toPaymentResult(result.outcome(), result.order()));
     }
 }

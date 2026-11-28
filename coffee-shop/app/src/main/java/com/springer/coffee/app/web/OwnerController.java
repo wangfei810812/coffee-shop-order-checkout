@@ -16,12 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/owner/orders")
 public class OwnerController {
 
-    private final OrderRepository orders;
-    private final ApiMapper mapper;
+    private final OrderRepository orderRepository;
+    private final ApiMapper apiMapper;
 
-    public OwnerController(OrderRepository orders, ApiMapper mapper) {
-        this.orders = orders;
-        this.mapper = mapper;
+    public OwnerController(OrderRepository orderRepository, ApiMapper apiMapper) {
+        this.orderRepository = orderRepository;
+        this.apiMapper = apiMapper;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -30,7 +30,7 @@ public class OwnerController {
         if (!"PAID".equals(status)) {
             throw ApiException.validation("Only status=PAID is supported in this slice");
         }
-        return ResponseEntity.ok(mapper.toPaidOrders(
-                new ApiMapper.PaidOrdersView(orders.findPaidQueue())));
+        return ResponseEntity.ok(apiMapper.toPaidOrders(
+                new ApiMapper.PaidOrdersView(orderRepository.findPaidQueue())));
     }
 }

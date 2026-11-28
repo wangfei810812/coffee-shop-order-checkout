@@ -23,18 +23,18 @@ import java.util.UUID;
 @Repository
 public class OrderRepository {
 
-    private final JdbcTemplate jdbc;
+    private final JdbcTemplate jdbcTemplate;
     private final String nextOrderNumberSql;
 
-    public OrderRepository(JdbcTemplate jdbc,
+    public OrderRepository(JdbcTemplate jdbcTemplate,
                            @Value("${coffee.sql.next-order-number}") String nextOrderNumberSql) {
-        this.jdbc = jdbc;
+        this.jdbcTemplate = jdbcTemplate;
         this.nextOrderNumberSql = nextOrderNumberSql;
     }
 
     /** Allocates the next order number from a DB sequence (never MAX+1). */
     public String nextOrderNumber() {
-        Long n = jdbc.queryForObject(nextOrderNumberSql, Long.class);
+        Long n = jdbcTemplate.queryForObject(nextOrderNumberSql, Long.class);
         if (n == null) {
             throw new IllegalStateException("order_number_seq returned NULL");
         }
@@ -42,7 +42,7 @@ public class OrderRepository {
     }
 
     public void insert(Order order) {
-        jdbc.update("INSERT INTO orders (id, order_number, customer_name, status, currency, "
+        jdbcTemplate.update("INSERT INTO orders (id, order_number, customer_name, status, currency, "
                         + "subtotal_minor, discount_minor, total_minor, version, created_at, paid_at) "
                         + "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 order.id().toString(),
@@ -58,7 +58,7 @@ public class OrderRepository {
                 null);
 
         for (PricingEngine.PricedLine line : order.lines()) {
-            jdbc.update("INSERT INTO order_line (id, order_id, item_id, name_snapshot, "
+            jdbcTemplate.update("INSERT INTO order_line (id, order_id, item_id, name_snapshot, "
                             + "unit_price_minor, quantity, line_total_minor) VALUES (?,?,?,?,?,?,?)",
                     UUID.randomUUID().toString(),
                     order.id().toString(),
@@ -75,7 +75,7 @@ public class OrderRepository {
      * approvals of the same order so only one can transition it (ADR-002).
      */
     public Optional<Order> lockByIdForUpdate(UUID id) {
-        List<Order> found = jdbc.query(
+        List<Order> found = jdbcTemplate.query(
                 "SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
                         + "discount_minor, total_minor, version, created_at, paid_at "
                         + "FROM orders WHERE id = ? FOR UPDATE",
@@ -84,7 +84,7 @@ public class OrderRepository {
     }
 
     public Optional<Order> findById(UUID id) {
-        List<Order> found = jdbc.query(
+        List<Order> found = jdbcTemplate.query(
                 "SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
                         + "discount_minor, total_minor, version, created_at, paid_at "
                         + "FROM orders WHERE id = ?",
@@ -94,7 +94,7 @@ public class OrderRepository {
 
     /** Paid-queue read: paidAt ascending with a stable orderNumber tie-breaker. */
     public List<Order> findPaidQueue() {
-        return jdbc.query("SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
+        return jdbcTemplate.query("SELECT id, order_number, customer_name, status, currency, subtotal_minor, "
                         + "discount_minor, total_minor, version, created_at, paid_at "
                         + "FROM orders WHERE status = 'PAID' ORDER BY paid_at ASC, order_number ASC",
                 (rs, rowNum) -> map(rs.getString("id"), rs));
@@ -105,14 +105,14 @@ public class OrderRepository {
      * if a caller races past the state check; affected row count must be exactly 1.
      */
     public boolean transitionToPaid(UUID id, Instant paidAt, int expectedVersion) {
-        return jdbc.update("UPDATE orders SET status = 'PAID', paid_at = ?, version = version + 1 "
+        return jdbcTemplate.update("UPDATE orders SET status = 'PAID', paid_at = ?, version = version + 1 "
                         + "WHERE id = ? AND status = 'PENDING_PAYMENT' AND version = ?",
                 Timestamp.from(paidAt), id.toString(), expectedVersion) == 1;
     }
 
     private Order map(String id, java.sql.ResultSet rs) throws java.sql.SQLException {
         Timestamp paid = rs.getTimestamp("paid_at");
-        List<PricingEngine.PricedLine> lines = jdbc.query(
+        List<PricingEngine.PricedLine> lines = jdbcTemplate.query(
                 "SELECT item_id, name_snapshot, unit_price_minor, quantity, line_total_minor "
                         + "FROM order_line WHERE order_id = ? ORDER BY item_id",
                 (lineRs, rowNum) -> new PricingEngine.PricedLine(

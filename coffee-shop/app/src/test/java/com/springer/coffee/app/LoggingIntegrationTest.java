@@ -39,17 +39,17 @@ class LoggingIntegrationTest {
                     + "{\"itemId\":\"cappuccino\",\"quantity\":2},"
                     + "{\"itemId\":\"croissant\",\"quantity\":1}]}";
 
-    @Autowired MockMvc mvc;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired MockMvc mockMvc;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     private final List<AppenderAttachment> attachments = new ArrayList<>();
 
     @BeforeEach
     void reset() {
-        jdbc.update("DELETE FROM idempotency_record");
-        jdbc.update("DELETE FROM order_line");
-        jdbc.update("DELETE FROM orders");
-        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+        jdbcTemplate.update("DELETE FROM idempotency_record");
+        jdbcTemplate.update("DELETE FROM order_line");
+        jdbcTemplate.update("DELETE FROM orders");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = CASE id "
                 + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
         MDC.clear();
     }
@@ -68,7 +68,7 @@ class LoggingIntegrationTest {
     void requestCompletionLogCarriesRequestIdInMdc() throws Exception {
         ListAppender<ILoggingEvent> appender = attach(RequestLoggingFilter.class);
 
-        mvc.perform(get("/api/v1/menu").header(CorrelationIdFilter.HEADER, "log-req-001"))
+        mockMvc.perform(get("/api/v1/menu").header(CorrelationIdFilter.HEADER, "log-req-001"))
                 .andExpect(status().isOk());
 
         assertThat(appender.list).anySatisfy(event -> {
@@ -82,7 +82,7 @@ class LoggingIntegrationTest {
     void orderCreatedLogCarriesIdempotencyContext() throws Exception {
         ListAppender<ILoggingEvent> appender = attach(CreateOrderService.class);
 
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "log-create-001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CREATE_BODY))

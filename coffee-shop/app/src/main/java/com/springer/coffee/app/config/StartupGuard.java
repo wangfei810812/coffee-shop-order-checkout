@@ -25,25 +25,25 @@ public class StartupGuard implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(StartupGuard.class);
 
-    private final JdbcTemplate jdbc;
-    private final AppStartupProperties properties;
+    private final JdbcTemplate jdbcTemplate;
+    private final AppStartupProperties appStartupProperties;
 
-    public StartupGuard(JdbcTemplate jdbc, AppStartupProperties properties) {
-        this.jdbc = jdbc;
-        this.properties = properties;
+    public StartupGuard(JdbcTemplate jdbcTemplate, AppStartupProperties appStartupProperties) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.appStartupProperties = appStartupProperties;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        Integer items = jdbc.queryForObject("SELECT COUNT(*) FROM menu_item", Integer.class);
-        Integer offers = jdbc.queryForObject(
+        Integer items = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM menu_item", Integer.class);
+        Integer offers = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM combo_offer WHERE active = TRUE", Integer.class);
-        Integer owners = jdbc.queryForObject(
+        Integer owners = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM owner_account WHERE username = ?",
-                Integer.class, properties.getOwnerUsername());
+                Integer.class, appStartupProperties.getOwnerUsername());
 
         // Owner verifier must be the PBKDF2 form, never plaintext.
-        Integer plaintextOwners = jdbc.queryForObject(
+        Integer plaintextOwners = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM owner_account WHERE password_hash NOT LIKE 'pbkdf2_sha256$%'",
                 Integer.class);
 
@@ -63,6 +63,6 @@ public class StartupGuard implements ApplicationRunner {
         }
 
         log.info("StartupGuard OK: profile={}, currency={}, items={}, activeOffers={}, owner=***",
-                properties.getProfile(), properties.getCurrency(), items, offers);
+                appStartupProperties.getProfile(), appStartupProperties.getCurrency(), items, offers);
     }
 }

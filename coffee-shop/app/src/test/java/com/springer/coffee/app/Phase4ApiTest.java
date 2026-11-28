@@ -30,9 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("local")
 class Phase4ApiTest {
 
-    @Autowired MockMvc mvc;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ObjectMapper mapper;
+    @Autowired MockMvc mockMvc;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ObjectMapper objectMapper;
 
     private static final String CREATE_BODY =
             "{\"customerName\":\"Alex\",\"items\":["
@@ -44,16 +44,16 @@ class Phase4ApiTest {
 
     @BeforeEach
     void reset() {
-        jdbc.update("DELETE FROM idempotency_record");
-        jdbc.update("DELETE FROM order_line");
-        jdbc.update("DELETE FROM orders");
-        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+        jdbcTemplate.update("DELETE FROM idempotency_record");
+        jdbcTemplate.update("DELETE FROM order_line");
+        jdbcTemplate.update("DELETE FROM orders");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = CASE id "
                 + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
     }
 
     @Test
     void menuReturnsSegmentedItemsAndActiveOffers() throws Exception {
-        mvc.perform(get("/api/v1/menu"))
+        mockMvc.perform(get("/api/v1/menu"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("USD"))
                 .andExpect(jsonPath("$.items.length()").value(3))
@@ -66,21 +66,21 @@ class Phase4ApiTest {
     void menuCategoryNamesComeFromTheDatabaseNotFromCode() throws Exception {
         // Regression guard: the controller used to map category ids to names with a switch.
         // Renaming the row must be visible immediately, with no code change or redeploy.
-        jdbc.update("UPDATE category SET name = 'Pastries' WHERE id = 'bakery'");
+        jdbcTemplate.update("UPDATE category SET name = 'Pastries' WHERE id = 'bakery'");
         try {
-            mvc.perform(get("/api/v1/menu"))
+            mockMvc.perform(get("/api/v1/menu"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.categories[0].id").value("bakery"))
                     .andExpect(jsonPath("$.categories[0].name").value("Pastries"))
                     .andExpect(jsonPath("$.categories[1].name").value("Beverages"));
         } finally {
-            jdbc.update("UPDATE category SET name = 'Bakery' WHERE id = 'bakery'");
+            jdbcTemplate.update("UPDATE category SET name = 'Bakery' WHERE id = 'bakery'");
         }
     }
 
     @Test
     void createReturns201WithExactPricingAndCorrelationHeader() throws Exception {
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-create-001")
                         .header("X-Request-Id", "corr-test-001")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -96,11 +96,11 @@ class Phase4ApiTest {
 
     @Test
     void createWithoutIdempotencyKeyIs400() throws Exception {
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
     }
 
     @Test
@@ -118,13 +118,13 @@ class Phase4ApiTest {
                 "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"   \",\"quantity\":1}]}"
         };
         for (int i = 0; i < badBodies.length; i++) {
-            mvc.perform(post("/api/v1/orders")
+            mockMvc.perform(post("/api/v1/orders")
                             .header("Idempotency-Key", "contract-violation-" + i)
                             .contentType(MediaType.APPLICATION_JSON).content(badBodies[i]))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
     }
 
     /**
@@ -135,20 +135,20 @@ class Phase4ApiTest {
     void rejectedBodyDoesNotConsumeTheIdempotencyKey() throws Exception {
         String invalid = "{\"customerName\":\"Alex\",\"items\":["
                 + "{\"itemId\":\"cappuccino\",\"quantity\":0}]}";
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "rejected-then-retry")
                         .contentType(MediaType.APPLICATION_JSON).content(invalid))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class))
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class))
                 .isZero();
 
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "rejected-then-retry")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PENDING_PAYMENT"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
     }
 
     /**
@@ -165,13 +165,13 @@ class Phase4ApiTest {
                 "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":true}]}"
         };
         for (int i = 0; i < bodies.length; i++) {
-            mvc.perform(post("/api/v1/orders")
+            mockMvc.perform(post("/api/v1/orders")
                             .header("Idempotency-Key", "coerced-quantity-" + i)
                             .contentType(MediaType.APPLICATION_JSON).content(bodies[i]))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
     }
 
     @Test
@@ -184,13 +184,13 @@ class Phase4ApiTest {
                 "{\"outcome\":null}"
         };
         for (int i = 0; i < bodies.length; i++) {
-            mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+            mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                             .header("Idempotency-Key", "api-pay-invalid-" + i)
                             .contentType(MediaType.APPLICATION_JSON).content(bodies[i]))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM idempotency_record WHERE scope='PAY'", Integer.class))
                 .isZero();
     }
@@ -203,15 +203,15 @@ class Phase4ApiTest {
     @Test
     void idempotencyKeyLengthBoundsAreEnforced() throws Exception {
         for (String key : new String[]{"1234567", "k".repeat(129)}) {
-            mvc.perform(post("/api/v1/orders")
+            mockMvc.perform(post("/api/v1/orders")
                             .header("Idempotency-Key", key)
                             .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
 
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "12345678")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated());
@@ -223,7 +223,7 @@ class Phase4ApiTest {
      */
     @Test
     void unsupportedMediaTypeIsNotReportedAs500() throws Exception {
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "media-type-001")
                         .contentType(MediaType.TEXT_PLAIN).content("not json"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -233,7 +233,7 @@ class Phase4ApiTest {
     /** Same rule for the method-level rejection: 405 stays 405. */
     @Test
     void unsupportedMethodIsNotReportedAs500() throws Exception {
-        mvc.perform(put("/api/v1/orders")
+        mockMvc.perform(put("/api/v1/orders")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -249,11 +249,11 @@ class Phase4ApiTest {
         String first = "{\"outcome\":\"DECLINE\"}";
         String retry = "{\"note\":\"client trace\",\"outcome\":\"DECLINE\"}";
 
-        MvcResult firstResult = mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+        MvcResult firstResult = mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                         .header("Idempotency-Key", "api-pay-unknown")
                         .contentType(MediaType.APPLICATION_JSON).content(first))
                 .andExpect(status().isOk()).andReturn();
-        MvcResult retryResult = mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+        MvcResult retryResult = mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                         .header("Idempotency-Key", "api-pay-unknown")
                         .contentType(MediaType.APPLICATION_JSON).content(retry))
                 .andExpect(status().isOk())
@@ -261,27 +261,27 @@ class Phase4ApiTest {
 
         assertThat(retryResult.getResponse().getContentAsString())
                 .isEqualTo(firstResult.getResponse().getContentAsString());
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM idempotency_record WHERE scope='PAY'", Integer.class))
                 .isEqualTo(1);
     }
 
     @Test
     void invalidItemIs422WithStableCode() throws Exception {
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-invalid-001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"latte\",\"quantity\":1}]}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("UNSUPPORTED_ITEM"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
     }
 
     @Test
     void fullHappyPathThroughHttp() throws Exception {
         String id = createOrder("api-happy-001");
 
-        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+        mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                         .header("Idempotency-Key", "api-pay-001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"APPROVE\"}"))
@@ -290,17 +290,17 @@ class Phase4ApiTest {
                 .andExpect(jsonPath("$.order.status").value("PAID"))
                 .andExpect(jsonPath("$.order.paidAt").isNotEmpty());
 
-        mvc.perform(get("/api/v1/orders/" + id))
+        mockMvc.perform(get("/api/v1/orders/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAID"));
 
-        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+        mockMvc.perform(get("/api/v1/orders/" + id + "/receipt"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderNumber").isNotEmpty())
                 .andExpect(jsonPath("$.paidAt").isNotEmpty())
                 .andExpect(jsonPath("$.totalMinor").value(1150));
 
-        mvc.perform(get("/api/v1/owner/orders").header("Authorization", BASIC))
+        mockMvc.perform(get("/api/v1/owner/orders").header("Authorization", BASIC))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders.length()").value(1));
     }
@@ -308,26 +308,26 @@ class Phase4ApiTest {
     @Test
     void unpaidReceiptIs409() throws Exception {
         String id = createOrder("api-receipt-001");
-        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+        mockMvc.perform(get("/api/v1/orders/" + id + "/receipt"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_PAID"));
     }
 
     @Test
     void missingOrderIs404() throws Exception {
-        mvc.perform(get("/api/v1/orders/00000000-0000-0000-0000-000000000000"))
+        mockMvc.perform(get("/api/v1/orders/00000000-0000-0000-0000-000000000000"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
     }
 
     @Test
     void ownerEndpointRequiresAuthWithChallengeHeader() throws Exception {
-        mvc.perform(get("/api/v1/owner/orders"))
+        mockMvc.perform(get("/api/v1/owner/orders"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().exists("WWW-Authenticate"))
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
-        mvc.perform(get("/api/v1/owner/orders").header("Authorization",
+        mockMvc.perform(get("/api/v1/owner/orders").header("Authorization",
                         "Basic " + Base64.getEncoder().encodeToString(
                                 "owner:wrong".getBytes(StandardCharsets.UTF_8))))
                 .andExpect(status().isUnauthorized());
@@ -335,7 +335,7 @@ class Phase4ApiTest {
 
     @Test
     void customerCannotUseOwnerQueryParameterTrick() throws Exception {
-        mvc.perform(get("/api/v1/owner/orders?status=PENDING_PAYMENT")
+        mockMvc.perform(get("/api/v1/owner/orders?status=PENDING_PAYMENT")
                         .header("Authorization", BASIC))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -344,53 +344,53 @@ class Phase4ApiTest {
     @Test
     void declinedPaymentKeepsOrderPending() throws Exception {
         String id = createOrder("api-decline-001");
-        mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+        mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                         .header("Idempotency-Key", "api-decline-pay")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"DECLINE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.outcome").value("DECLINED"))
                 .andExpect(jsonPath("$.order.status").value("PENDING_PAYMENT"));
-        mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+        mockMvc.perform(get("/api/v1/orders/" + id + "/receipt"))
                 .andExpect(status().isConflict());
     }
 
     @Test
     void duplicateCreateReplaysSameBody() throws Exception {
-        MvcResult first = mvc.perform(post("/api/v1/orders")
+        MvcResult first = mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-dup-001")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn();
-        MvcResult second = mvc.perform(post("/api/v1/orders")
+        MvcResult second = mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-dup-001")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn();
         assertThat(second.getResponse().getContentAsString())
                 .isEqualTo(first.getResponse().getContentAsString());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
     }
 
     @Test
     void sameKeyDifferentPayloadIs409() throws Exception {
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-conflict-001")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/orders")
+        mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "api-conflict-001")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cookie\",\"quantity\":1}]}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
     }
 
     private String createOrder(String key) throws Exception {
-        MvcResult result = mvc.perform(post("/api/v1/orders")
+        MvcResult result = mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn();
-        JsonNode node = mapper.readTree(result.getResponse().getContentAsString());
+        JsonNode node = objectMapper.readTree(result.getResponse().getContentAsString());
         return node.get("id").asText();
     }
 }

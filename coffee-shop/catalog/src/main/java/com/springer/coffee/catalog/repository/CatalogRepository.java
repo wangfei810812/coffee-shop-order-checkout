@@ -17,10 +17,10 @@ import java.util.Map;
 @Repository
 public class CatalogRepository {
 
-    private final JdbcTemplate jdbc;
+    private final JdbcTemplate jdbcTemplate;
 
-    public CatalogRepository(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public CatalogRepository(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -29,7 +29,7 @@ public class CatalogRepository {
      */
     public Map<String, Category> findAllCategories() {
         Map<String, Category> out = new LinkedHashMap<>();
-        jdbc.query("SELECT id, name FROM category ORDER BY id",
+        jdbcTemplate.query("SELECT id, name FROM category ORDER BY id",
                 rs -> {
                     String id = rs.getString("id");
                     out.put(id, new Category(id, rs.getString("name")));
@@ -40,7 +40,7 @@ public class CatalogRepository {
     /** Full current catalogue; used to build the pricing snapshot at order creation. */
     public Map<String, MenuItem> findAllItems() {
         Map<String, MenuItem> out = new LinkedHashMap<>();
-        jdbc.query("SELECT id, category_id, name, price_minor, currency, available_stock, available "
+        jdbcTemplate.query("SELECT id, category_id, name, price_minor, currency, available_stock, available "
                         + "FROM menu_item ORDER BY id",
                 rs -> {
                     out.put(rs.getString("id"), new MenuItem(
@@ -57,7 +57,7 @@ public class CatalogRepository {
 
     /** Currently active offers (pricing ignores inactive ones). */
     public List<ComboOffer> findActiveOffers() {
-        return jdbc.query("SELECT id, name, first_item_id, second_item_id, bundle_price_minor, active "
+        return jdbcTemplate.query("SELECT id, name, first_item_id, second_item_id, bundle_price_minor, active "
                         + "FROM combo_offer WHERE active = TRUE ORDER BY id",
                 (rs, rowNum) -> new ComboOffer(
                         rs.getString("id"),
@@ -76,7 +76,7 @@ public class CatalogRepository {
     public void lockItemsForUpdate(List<String> itemIds) {
         List<String> sorted = itemIds.stream().distinct().sorted().toList();
         for (String id : sorted) {
-            jdbc.queryForObject(
+            jdbcTemplate.queryForObject(
                     "SELECT available_stock FROM menu_item WHERE id = ? FOR UPDATE",
                     Integer.class, id);
         }
@@ -88,7 +88,7 @@ public class CatalogRepository {
      * negative inventory (ADR-002).
      */
     public boolean decrementIfAvailable(String itemId, int quantity) {
-        int updated = jdbc.update(
+        int updated = jdbcTemplate.update(
                 "UPDATE menu_item SET available_stock = available_stock - ?, version = version + 1 "
                         + "WHERE id = ? AND available = TRUE AND available_stock >= ?",
                 quantity, itemId, quantity);
@@ -97,19 +97,19 @@ public class CatalogRepository {
 
     /** Read-only stock snapshot for the advisory check at order creation. */
     public int availableStock(String itemId) {
-        Integer stock = jdbc.queryForObject(
+        Integer stock = jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id = ?", Integer.class, itemId);
         return stock == null ? 0 : stock;
     }
 
     public boolean exists(String itemId) {
-        Integer count = jdbc.queryForObject(
+        Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM menu_item WHERE id = ?", Integer.class, itemId);
         return count != null && count > 0;
     }
 
     public boolean isAvailable(String itemId) {
-        Integer count = jdbc.queryForObject(
+        Integer count = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM menu_item WHERE id = ? AND available = TRUE",
                 Integer.class, itemId);
         return count != null && count > 0;

@@ -15,11 +15,11 @@ import java.util.Base64;
 public class OwnerAuthenticator {
 
     private final String expectedUsername;
-    private final String verifier;
+    private final String expectedVerifier;
 
-    public OwnerAuthenticator(String expectedUsername, String verifier) {
+    public OwnerAuthenticator(String expectedUsername, String expectedVerifier) {
         this.expectedUsername = expectedUsername;
-        this.verifier = verifier;
+        this.expectedVerifier = expectedVerifier;
     }
 
     public boolean matches(String username, String password) {
@@ -31,7 +31,7 @@ public class OwnerAuthenticator {
                 username.getBytes(StandardCharsets.UTF_8),
                 expectedUsername.getBytes(StandardCharsets.UTF_8));
 
-        String[] parts = verifier.split("\\$");
+        String[] parts = expectedVerifier.split("\\$");
         if (parts.length != 4 || !"pbkdf2_sha256".equals(parts[0])) {
             return false;
         }

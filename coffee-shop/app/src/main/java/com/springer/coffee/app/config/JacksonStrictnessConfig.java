@@ -21,7 +21,7 @@ public class JacksonStrictnessConfig {
 
     @Bean
     public Jackson2ObjectMapperBuilderCustomizer strictIntegerBinding() {
-        return builder -> builder.postConfigurer(mapper -> mapper
+        return builder -> builder.postConfigurer(objectMapper -> objectMapper
                 .coercionConfigFor(LogicalType.Integer)
                 .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                 .setCoercion(CoercionInputShape.String, CoercionAction.Fail)

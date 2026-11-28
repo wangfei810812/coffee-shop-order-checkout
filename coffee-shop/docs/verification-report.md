@@ -284,7 +284,7 @@ same constraint guarantees from the same generated annotations.
 
 Supersedes §14 and §15. Once `@Valid` guarantees the payload shape, the DTO *is* the canonical
 form: undeclared fields are gone, quantities are integers, and `@NotNull`/`@Size` make `null`
-and missing unreachable. Both services therefore hash `mapper.valueToTree(dto)` instead of the
+and missing unreachable. Both services therefore hash `objectMapper.valueToTree(dto)` instead of the
 raw request bytes.
 
 Hash stability was verified before switching: for every contract-compliant body the projection
@@ -345,3 +345,54 @@ Environment note: a `coffee-shop-app-1` compose stack from the earlier PostgreSQ
 still publishes port 8080 and owns the depleted demo stock, so the jar and both demo clients were
 run on 18080/3005 instead. The stale container is external to this repository and was left
 untouched; any `localhost:8080` run against it will see the old build.
+
+## 19. Naming pass over injected collaborators (2026-11-28)
+
+Scope: every field that holds a collaborator was renamed to the lowerCamelCase form of its
+declared type, which is also the name Spring would infer for the bean. The previous names were
+either truncated (`createService`, `payService`, `mapper`, `jdbc`) or a domain noun that hid what
+the field actually is (`orders` for an `OrderRepository`, `catalog` for a `CatalogRepository`,
+`idempotency` for an `IdempotencyStore`). A reader had to resolve the type from the declaration to
+learn that `orders` was a repository and not a collection.
+
+| Old | New | Type |
+|---|---|---|
+| `createService` | `createOrderService` | `CreateOrderService` |
+| `payService` | `paymentService` | `PaymentService` |
+| `orders` | `orderRepository` | `OrderRepository` |
+| `catalog` | `catalogRepository` | `CatalogRepository` |
+| `idempotency` | `idempotencyStore` | `IdempotencyStore` |
+| `canonicalizer` | `payloadCanonicalizer` | `PayloadCanonicalizer` |
+| `mapper` | `objectMapper` / `apiMapper` | `ObjectMapper` / `ApiMapper` |
+| `jdbc` | `jdbcTemplate` | `JdbcTemplate` |
+| `tx` | `transactionTemplate` | `TransactionTemplate` |
+| `properties` | `appStartupProperties` | `AppStartupProperties` |
+| `authenticator` | `ownerAuthenticator` | `OwnerAuthenticator` |
+| `verifier` | `expectedVerifier` | `String` (pairs with `expectedUsername`) |
+| `mvc` / `rest` / `props` | `mockMvc` / `testRestTemplate` / `appStartupProperties` | test fixtures |
+
+The test classes use the same vocabulary, so `Phase3PersistenceTest` and `PostgresIntegrationTest`
+now say `createOrderService.create(...)` exactly as production code does.
+
+How the rewrite was applied: a word-boundary substitution per file that skips `import`/`package`
+lines, comment text and string literals before matching. The guard matters because the same words
+occur in all three places — `com.springer.coffee.orders.domain`, `SELECT ... FROM orders`,
+`/api/v1/orders` and `$.orders` in JSONPath assertions. 408 substitutions across 23 files, plus the
+`verifier` → `expectedVerifier` pair in `OwnerAuthenticator`; the SQL, URL paths and wire-facing
+field names are byte-identical in the diff.
+
+Deliberate non-changes:
+
+| Kept | Why |
+|---|---|
+| `sb`, `rs`, `rowNum`, `out`, `it` in method bodies | Conventional JVM shorthand for JDK types, confined to a few lines; the convention is for fields that carry an identity, not for loop locals |
+| `currency`, `ownerUsername`, `ownerPasswordVerifier`, `profile` in `AppStartupProperties` | Field names are the binding keys for `coffee.*`; renaming would change the configuration contract |
+| `List<Order> orders`, `List<ComboOffer> offers` parameters | Plural collection names are correct; the type-derived rule would read worse |
+| `nextOrderNumberSql` | Holds a SQL string, not a collaborator; the name describes the value |
+| `PaymentTxResult` | A private record, not a variable; flagged here rather than renamed |
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **86 tests, 0 failures, 0 errors, 1 skipped**; no assertion or expected value touched |
+| Diff shape | 23 Java files, equal insert/delete counts, no non-rename line |
+| Wire contract | unchanged — no JSON field, URL, SQL statement or hash input affected |

@@ -84,7 +84,7 @@ flowchart LR
     B[request body] --> C["@Valid @RequestBody<br/>strict binding + Bean Validation"]
     C --> P[DTO → JsonNode projection]
     C --> D[domain parse<br/>typed draft]
-    P --> H[canonicalizer.hash<br/>semantic SHA-256]
+    P --> H[payloadCanonicalizer.hash<br/>semantic SHA-256]
     H --> I[(idempotency_record<br/>response snapshot)]
     D --> M[ApiMapper<br/>MapStruct compile-time] --> R[wire JSON]
     I -. replay: readValue .-> M

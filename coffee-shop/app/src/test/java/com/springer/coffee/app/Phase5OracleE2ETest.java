@@ -35,9 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class Phase5OracleE2ETest {
 
     @LocalServerPort int port;
-    @Autowired TestRestTemplate rest;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ObjectMapper mapper;
+    @Autowired TestRestTemplate testRestTemplate;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ObjectMapper objectMapper;
 
     private static final String CREATE_BODY =
             "{\"customerName\":\"Alex\",\"items\":["
@@ -48,10 +48,10 @@ class Phase5OracleE2ETest {
 
     @BeforeEach
     void reset() {
-        jdbc.update("DELETE FROM idempotency_record");
-        jdbc.update("DELETE FROM order_line");
-        jdbc.update("DELETE FROM orders");
-        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+        jdbcTemplate.update("DELETE FROM idempotency_record");
+        jdbcTemplate.update("DELETE FROM order_line");
+        jdbcTemplate.update("DELETE FROM orders");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = CASE id "
                 + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
     }
 
@@ -69,7 +69,7 @@ class Phase5OracleE2ETest {
     }
 
     private ResponseEntity<String> post(String path, String key, String body) {
-        return rest.exchange(url(path), HttpMethod.POST,
+        return testRestTemplate.exchange(url(path), HttpMethod.POST,
                 new HttpEntity<>(body, headers(key)), String.class);
     }
 
@@ -78,11 +78,11 @@ class Phase5OracleE2ETest {
         if (auth != null) {
             h.set("Authorization", auth);
         }
-        return rest.exchange(url(path), HttpMethod.GET, new HttpEntity<>(h), String.class);
+        return testRestTemplate.exchange(url(path), HttpMethod.GET, new HttpEntity<>(h), String.class);
     }
 
     private JsonNode json(ResponseEntity<String> response) throws Exception {
-        return mapper.readTree(response.getBody());
+        return objectMapper.readTree(response.getBody());
     }
 
     private String createOrder(String key) throws Exception {
@@ -107,20 +107,20 @@ class Phase5OracleE2ETest {
         assertThat(body.get("lines").get(0).get("lineTotalMinor").asLong()).isEqualTo(900L);
         assertThat(body.get("lines").get(1).get("lineTotalMinor").asLong()).isEqualTo(350L);
         // independent DB: snapshot persisted, stock untouched
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT subtotal_minor FROM orders WHERE id=?", Long.class,
                 body.get("id").asText())).isEqualTo(1250L);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class)).isEqualTo(10);
         // money fields typeof integer, never string
         assertThat(body.get("totalMinor").isIntegralNumber()).isTrue();
 
         // ADR-004: catalogue price change must not alter this order
-        jdbc.update("UPDATE menu_item SET price_minor=999 WHERE id='cappuccino'");
+        jdbcTemplate.update("UPDATE menu_item SET price_minor=999 WHERE id='cappuccino'");
         JsonNode after = json(get("/api/v1/orders/" + body.get("id").asText(), null));
         assertThat(after.get("totalMinor").asLong()).isEqualTo(1150L);
         assertThat(after.get("lines").get(0).get("unitPriceMinor").asLong()).isEqualTo(450L);
-        jdbc.update("UPDATE menu_item SET price_minor=450 WHERE id='cappuccino'");
+        jdbcTemplate.update("UPDATE menu_item SET price_minor=450 WHERE id='cappuccino'");
     }
 
     // O02 - invalid quantity / item -> 4xx, no persisted order, no side effect
@@ -136,8 +136,8 @@ class Phase5OracleE2ETest {
         assertThat(item.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(json(item).get("code").asText()).isEqualTo("UNSUPPORTED_ITEM");
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_record", Integer.class)).isZero();
     }
 
     // O03 - duplicate create / same key -> one order, original response replayed
@@ -151,9 +151,9 @@ class Phase5OracleE2ETest {
         assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(second.getBody()).isEqualTo(first.getBody());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_line", Integer.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_line", Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM idempotency_record WHERE scope='CREATE' AND idem_key='idem-same-01'",
                 Integer.class)).isEqualTo(1);
     }
@@ -166,7 +166,7 @@ class Phase5OracleE2ETest {
                 "{\"customerName\":\"Alex\",\"items\":[{\"itemId\":\"cappuccino\",\"quantity\":3}]}");
         assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(json(second).get("code").asText()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
         JsonNode original = json(get("/api/v1/orders/" + json(first).get("id").asText(), null));
         assertThat(original.get("lines").get(0).get("quantity").asInt()).isEqualTo(2);
     }
@@ -188,8 +188,8 @@ class Phase5OracleE2ETest {
         assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(retry.getBody()).isEqualTo(first.getBody());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM idempotency_record "
                         + "WHERE scope='CREATE' AND idem_key='idem-unknown-01'",
                 Integer.class)).isEqualTo(1);
@@ -203,10 +203,10 @@ class Phase5OracleE2ETest {
                 "decline-pay-01", "{\"outcome\":\"DECLINE\"}");
         assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(json(r).get("outcome").asText()).isEqualTo("DECLINED");
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id))
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id))
                 .isEqualTo("PENDING_PAYMENT");
-        assertThat(jdbc.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isZero();
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class)).isEqualTo(10);
         assertThat(get("/api/v1/orders/" + id + "/receipt", null).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
@@ -235,13 +235,13 @@ class Phase5OracleE2ETest {
         assertThat(json(lateDecline).get("outcome").asText()).isEqualTo("APPROVED");
 
         // independent DB: exactly one transition and one decrement
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id)).isEqualTo("PAID");
-        assertThat(jdbc.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT paid_at FROM orders WHERE id=?", java.sql.Timestamp.class, id)
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id)).isEqualTo("PAID");
+        assertThat(jdbcTemplate.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT paid_at FROM orders WHERE id=?", java.sql.Timestamp.class, id)
                 .toInstant().toString()).isEqualTo(paidAt);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class)).isEqualTo(8);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='croissant'", Integer.class)).isEqualTo(7);
         // receipt now available
         assertThat(get("/api/v1/orders/" + id + "/receipt", null).getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -250,7 +250,7 @@ class Phase5OracleE2ETest {
     // O07 - last-item race: use DB to set contested stock, two concurrent HTTP approvals
     @Test
     void O07_lastItemRace() throws Exception {
-        jdbc.update("UPDATE menu_item SET available_stock=1 WHERE id='cookie'");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock=1 WHERE id='cookie'");
         String one = "{\"customerName\":\"A\",\"items\":[{\"itemId\":\"cookie\",\"quantity\":1}]}";
         String a2 = json(post("/api/v1/orders", "race-create-a2", one)).get("id").asText();
         String b2 = json(post("/api/v1/orders", "race-create-b2", one)).get("id").asText();
@@ -273,11 +273,11 @@ class Phase5OracleE2ETest {
         pool.shutdownNow();
 
         assertThat(codes).containsExactlyInAnyOrder(200, 409);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cookie'", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM orders WHERE status='PAID'", Integer.class)).isEqualTo(1);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT MIN(available_stock) FROM menu_item", Integer.class)).isGreaterThanOrEqualTo(0);
     }
 
@@ -299,7 +299,7 @@ class Phase5OracleE2ETest {
         String num0 = queue.get("orders").get(0).get("orderNumber").asText();
         String num1 = queue.get("orders").get(1).get("orderNumber").asText();
         assertThat(num0.compareTo(num1)).isLessThanOrEqualTo(0);
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM orders WHERE status='PAID'", Integer.class)).isEqualTo(2);
     }
 
@@ -321,19 +321,19 @@ class Phase5OracleE2ETest {
                 "pay-conflict-01", "{\"outcome\":\"DECLINE\"}");
         assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(json(conflict).get("code").asText()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id)).isEqualTo("PAID");
-        assertThat(jdbc.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT status FROM orders WHERE id=?", String.class, id)).isEqualTo("PAID");
+        assertThat(jdbcTemplate.queryForObject("SELECT version FROM orders WHERE id=?", Integer.class, id)).isEqualTo(1);
     }
 
     // O11 - advisory stock shortage at creation -> 409, no order, no stock movement
     @Test
     void O11_createTimeStockShortage() throws Exception {
-        jdbc.update("UPDATE menu_item SET available_stock=1 WHERE id='cappuccino'");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock=1 WHERE id='cappuccino'");
         ResponseEntity<String> r = post("/api/v1/orders", "create-shortage-01", CREATE_BODY);
         assertThat(r.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(json(r).get("code").asText()).isEqualTo("INSUFFICIENT_STOCK");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject(
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
                 "SELECT available_stock FROM menu_item WHERE id='cappuccino'", Integer.class)).isEqualTo(1);
     }
 

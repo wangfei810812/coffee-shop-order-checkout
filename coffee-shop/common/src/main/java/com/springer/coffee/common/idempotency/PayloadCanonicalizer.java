@@ -37,10 +37,10 @@ import java.util.List;
  */
 public final class PayloadCanonicalizer {
 
-    private final ObjectMapper mapper;
+    private final ObjectMapper objectMapper;
 
-    public PayloadCanonicalizer(ObjectMapper mapper) {
-        this.mapper = mapper;
+    public PayloadCanonicalizer(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
     }
 
     /** Returns the canonical compact JSON string. */
@@ -66,10 +66,10 @@ public final class PayloadCanonicalizer {
 
     private JsonNode canonicalize(JsonNode node) {
         if (node == null || node.isNull()) {
-            return mapper.getNodeFactory().nullNode();
+            return objectMapper.getNodeFactory().nullNode();
         }
         if (node.isTextual()) {
-            return mapper.getNodeFactory().textNode(
+            return objectMapper.getNodeFactory().textNode(
                     Normalizer.normalize(node.textValue(), Normalizer.Form.NFC));
         }
         if (node.isNumber()) {
@@ -77,13 +77,13 @@ public final class PayloadCanonicalizer {
                 throw new IllegalArgumentException(
                         "Non-integral or out-of-range number is not allowed: " + node.asText());
             }
-            return mapper.getNodeFactory().numberNode(node.longValue());
+            return objectMapper.getNodeFactory().numberNode(node.longValue());
         }
         if (node.isBoolean()) {
             return node;
         }
         if (node.isObject()) {
-            ObjectNode out = mapper.createObjectNode();
+            ObjectNode out = objectMapper.createObjectNode();
             List<String> names = new ArrayList<>();
             Iterator<String> it = node.fieldNames();
             while (it.hasNext()) {
@@ -104,7 +104,7 @@ public final class PayloadCanonicalizer {
                         .comparing((JsonNode n) -> n.get("itemId").asText())
                         .thenComparingLong(n -> n.get("quantity").asLong()));
             }
-            ArrayNode out = mapper.createArrayNode();
+            ArrayNode out = objectMapper.createArrayNode();
             elements.forEach(out::add);
             return out;
         }
@@ -118,7 +118,7 @@ public final class PayloadCanonicalizer {
 
     private String write(JsonNode node) {
         try {
-            return mapper.writeValueAsString(node);
+            return objectMapper.writeValueAsString(node);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize canonical JSON", e);
         }

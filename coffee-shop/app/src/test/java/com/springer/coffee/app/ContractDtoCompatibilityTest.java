@@ -33,9 +33,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("local")
 class ContractDtoCompatibilityTest {
 
-    @Autowired MockMvc mvc;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired ObjectMapper mapper;
+    @Autowired MockMvc mockMvc;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired ObjectMapper objectMapper;
 
     private static final String CREATE_BODY =
             "{\"customerName\":\"Alex\",\"items\":["
@@ -47,16 +47,16 @@ class ContractDtoCompatibilityTest {
 
     @BeforeEach
     void reset() {
-        jdbc.update("DELETE FROM idempotency_record");
-        jdbc.update("DELETE FROM order_line");
-        jdbc.update("DELETE FROM orders");
-        jdbc.update("UPDATE menu_item SET available_stock = CASE id "
+        jdbcTemplate.update("DELETE FROM idempotency_record");
+        jdbcTemplate.update("DELETE FROM order_line");
+        jdbcTemplate.update("DELETE FROM orders");
+        jdbcTemplate.update("UPDATE menu_item SET available_stock = CASE id "
                 + "WHEN 'cappuccino' THEN 10 WHEN 'croissant' THEN 8 ELSE 12 END, version = 0");
     }
 
     @Test
     void createdOrderMatchesReferenceFixtureShape() throws Exception {
-        JsonNode body = json(mvc.perform(post("/api/v1/orders")
+        JsonNode body = json(mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-create")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn());
@@ -73,13 +73,13 @@ class ContractDtoCompatibilityTest {
 
     @Test
     void paymentReceiptAndOwnerQueueMatchReferenceFixtureShape() throws Exception {
-        JsonNode created = json(mvc.perform(post("/api/v1/orders")
+        JsonNode created = json(mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-pay-create")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn());
         String id = created.get("id").asText();
 
-        JsonNode paid = json(mvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+        JsonNode paid = json(mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
                         .header("Idempotency-Key", "dto-compat-pay")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"outcome\":\"APPROVE\"}"))
@@ -92,7 +92,7 @@ class ContractDtoCompatibilityTest {
             assertLineShape(line);
         }
 
-        JsonNode receipt = json(mvc.perform(get("/api/v1/orders/" + id + "/receipt"))
+        JsonNode receipt = json(mockMvc.perform(get("/api/v1/orders/" + id + "/receipt"))
                 .andExpect(status().isOk()).andReturn());
         assertInstant(receipt.get("paidAt").asText());
         assertThat(receipt.get("paidAt").asText())
@@ -101,7 +101,7 @@ class ContractDtoCompatibilityTest {
             assertLineShape(line);
         }
 
-        JsonNode queue = json(mvc.perform(get("/api/v1/owner/orders")
+        JsonNode queue = json(mockMvc.perform(get("/api/v1/owner/orders")
                         .header("Authorization", BASIC))
                 .andExpect(status().isOk()).andReturn());
         assertThat(queue.get("orders")).hasSize(1);
@@ -116,11 +116,11 @@ class ContractDtoCompatibilityTest {
 
     @Test
     void idempotencyReplayIsByteIdenticalThroughGeneratedDtos() throws Exception {
-        MvcResult first = mvc.perform(post("/api/v1/orders")
+        MvcResult first = mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-replay")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn();
-        MvcResult second = mvc.perform(post("/api/v1/orders")
+        MvcResult second = mockMvc.perform(post("/api/v1/orders")
                         .header("Idempotency-Key", "dto-compat-replay")
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
                 .andExpect(status().isCreated()).andReturn();
@@ -139,6 +139,6 @@ class ContractDtoCompatibilityTest {
     }
 
     private JsonNode json(MvcResult result) throws Exception {
-        return mapper.readTree(result.getResponse().getContentAsString());
+        return objectMapper.readTree(result.getResponse().getContentAsString());
     }
 }
