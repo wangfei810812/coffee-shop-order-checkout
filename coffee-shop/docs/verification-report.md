@@ -167,3 +167,20 @@ replay deserialises the snapshot and routes it through the same mapper.
 | Receipt | 2 lines, `paidAt=2026-11-28T05:03:57.431253Z` (Instant format preserved) |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
 | `owner-demo/scripts/smoke.mjs` | 42/42 checks, including the two real upstream proxies, zero client file changes |
+
+## 11. Prefixed contract DTOs (2026-11-28)
+
+`api/pom.xml` now sets `modelNamePrefix=Api` plus `modelNameMappings=ApiError=ApiError`.
+The generator emits 13 models: `ApiOrder`, `ApiOrderLine`, `ApiMenuItem`, `ApiCategory`,
+`ApiComboOffer`, `ApiMenu`, `ApiPaymentResult`, `ApiReceipt`, `ApiPaidOrdersResponse`,
+`ApiCreateOrderRequest`, `ApiCreateOrderRequestItemsInner`, `ApiMockPaymentRequest` and
+`ApiError` — no `ApiApiError`. The web layer imports DTO and domain types by short name;
+no `com.springer.coffee.(api|catalog|orders).domain.*` fully qualified names remain in
+`app/src/main/java/com/springer/coffee/app/web/`.
+
+| Check | Result |
+|---|---|
+| `mvn -q verify` | EXIT 0 — **75 tests, 0 failures, 0 errors, 1 skipped** (same deduplicated count as §10) |
+| Generated `ApiMapperImpl` | still sets `name` and `nameSnapshot` from `nameSnapshot`, maps `version`, nested lines and enums |
+| `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
+| `owner-demo/scripts/smoke.mjs` | 42/42 checks, zero client file changes |

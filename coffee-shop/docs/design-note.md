@@ -64,6 +64,13 @@ interfaces, no supporting files. Only `app` depends on `api`, so domain modules 
 framework-free. The wire mapping is done by `ApiMapper`, a MapStruct interface whose
 implementation is generated at compile time from typed domain objects.
 
+Generated models use `modelNamePrefix=Api` (`ApiOrder`, `ApiMenuItem`, ...), so DTOs and
+domain records with the same business name can both be imported by short name in the web
+layer. Renaming the domain types to `OrderEntity`/`MenuItemEntity` was rejected: these are
+immutable records mapped by `JdbcTemplate`, not JPA entities, and `PricedLine` is a value
+object — an `Entity` suffix would assert a persistence layer that does not exist. The
+`ApiError` schema is mapped explicitly so the prefix does not become `ApiApiError`.
+
 Two details make this safe for the already-shipped demo clients:
 
 - The contract now declares `OrderLine.nameSnapshot` and `Order.version` as deprecated

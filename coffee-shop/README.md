@@ -33,6 +33,11 @@ Dependencies point downward only — no cycles. `common` is the shared kernel.
 at `generate-sources` time (models only — no API interfaces, no supporting files).
 Only `app` depends on `api`: the domain modules stay framework-free and never see DTOs.
 
+`modelNamePrefix=Api` names the generated classes `ApiOrder`, `ApiMenuItem`, etc., so the
+web layer can import both a DTO and its same-named domain record by short name — no fully
+qualified names and no `Entity` suffix on the domain model. The `ApiError` schema has a
+`modelNameMappings` entry to avoid the double prefix `ApiApiError`.
+
 Two deliberate choices keep the shipped clients working without any change:
 
 - `OrderLine.name` and the deprecated `nameSnapshot` alias carry the same value;
