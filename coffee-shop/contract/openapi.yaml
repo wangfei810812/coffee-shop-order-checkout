@@ -237,6 +237,12 @@ components:
       properties:
         itemId: { type: string }
         name: { type: string }
+        nameSnapshot:
+          type: string
+          deprecated: true
+          description: >-
+            Legacy alias of name, retained because the shipped client bundles read it.
+            Always carries the same value as name.
         unitPriceMinor: { type: integer, format: int64 }
         quantity: { type: integer, minimum: 1 }
         lineTotalMinor: { type: integer, format: int64 }
@@ -255,6 +261,12 @@ components:
         subtotalMinor: { type: integer, format: int64, minimum: 0 }
         discountMinor: { type: integer, format: int64, minimum: 0 }
         totalMinor: { type: integer, format: int64, minimum: 0 }
+        version:
+          type: integer
+          deprecated: true
+          description: >-
+            Optimistic-lock version exposed for client compatibility; not part of the
+            pricing contract.
         createdAt: { type: string, format: date-time }
         paidAt:
           type: string

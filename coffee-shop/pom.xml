@@ -19,6 +19,7 @@
     <description>Modular monolith - Order and Checkout API slice (senior take-home)</description>
 
     <modules>
+        <module>api</module>
         <module>common</module>
         <module>catalog</module>
         <module>orders</module>
