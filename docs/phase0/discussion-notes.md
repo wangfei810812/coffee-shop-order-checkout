@@ -115,7 +115,7 @@ query strings and bodies are not logged — debugging must not become a data lea
 
 ## 5. Rehearsal checklist
 
-- [ ] `mvn clean verify` from a clean checkout: 90 tests, 1 skipped (Testcontainers).
+- [ ] `mvn clean verify` from a clean checkout: 92 tests, 1 skipped (Testcontainers).
 - [ ] Start the packaged jar with `--spring.profiles.active=local`; health UP in under 10s.
 - [ ] Run `scripts/smoke.sh`; final line `SMOKE OK`.
 - [ ] Say the five-part answer for "where do you deduct stock" without looking.

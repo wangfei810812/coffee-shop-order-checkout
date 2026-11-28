@@ -2,6 +2,7 @@ package com.springer.coffee.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.springer.coffee.app.web.filter.CorrelationIdFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -409,6 +410,42 @@ class Phase4ApiTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * The controller reads the correlation id out of MDC and hands it to the service, which stores
+     * it on the idempotency record. Nothing asserted that hand-off before: a wrong MDC key only
+     * trips the {@code NOT NULL} column, and a read with a default would not fail at all. This is
+     * the exact line the package split touched, so it is pinned at the wire level.
+     */
+    @Test
+    void correlationIdReachesTheIdempotencyRecordOnCreate() throws Exception {
+        mockMvc.perform(post("/api/v1/orders")
+                        .header("Idempotency-Key", "trace-create-001")
+                        .header(CorrelationIdFilter.HEADER, "trace-fixed-create")
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_BODY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(CorrelationIdFilter.HEADER, "trace-fixed-create"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT request_id FROM idempotency_record WHERE idem_key = 'trace-create-001'",
+                String.class)).isEqualTo("trace-fixed-create");
+    }
+
+    /** Same hand-off on the payment path, which reads MDC in a separate controller method. */
+    @Test
+    void correlationIdReachesTheIdempotencyRecordOnPayment() throws Exception {
+        String id = createOrder("trace-pay-order");
+
+        mockMvc.perform(post("/api/v1/orders/" + id + "/payments/mock")
+                        .header("Idempotency-Key", "trace-pay-001")
+                        .header(CorrelationIdFilter.HEADER, "trace-fixed-pay")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"outcome\":\"APPROVE\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT request_id FROM idempotency_record WHERE idem_key = 'trace-pay-001'",
+                String.class)).isEqualTo("trace-fixed-pay");
     }
 
     private String createOrder(String key) throws Exception {
