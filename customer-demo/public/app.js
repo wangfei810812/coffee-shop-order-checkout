@@ -45,7 +45,7 @@ function moneyWithMinor(minor, currency = 'USD', negative = false) {
 }
 
 function lineName(line) {
-  return line?.nameSnapshot ?? line?.name ?? line?.itemId ?? 'unknown item';
+  return line?.name ?? line?.itemId ?? 'unknown item';
 }
 
 // Order payloads are compared by canonical shape so the replay button can tell

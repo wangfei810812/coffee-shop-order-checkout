@@ -193,7 +193,6 @@ function renderDetail() {
       <dt>Created</dt><dd>${time(order.createdAt)}</dd>
       <dt>Paid at</dt><dd>${time(order.paidAt)}</dd>
       <dt>Source</dt><dd>${sourceBadge(order.source)}</dd>
-      <dt>Version</dt><dd>${order.version ?? 0}</dd>
     </dl>
     <table class="data-table">
       <thead><tr><th>Item</th><th>Unit</th><th>Qty</th><th>Line</th></tr></thead>

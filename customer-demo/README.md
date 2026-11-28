@@ -30,7 +30,7 @@ backend. No npm packages are required.
 | 4 | `POST /api/v1/orders/{id}/payments/mock` | DECLINE no-op, APPROVE atomic transition, PAID absorbing state |
 | 5 | `GET /api/v1/orders/{id}/receipt` | 409 before payment, 200 with matching totals after payment |
 
-Order and receipt cards render every frozen line using `nameSnapshot`, `unitPriceMinor`,
+Order and receipt cards render every frozen line using `name`, `unitPriceMinor`,
 `quantity` and `lineTotalMinor`, and show `subtotalMinor`, `discountMinor` and `totalMinor`
 in both formatted currency and raw minor units.
 
@@ -101,7 +101,7 @@ npm start
 5. **Request the receipt early.** Get `409 ORDER_NOT_PAID` — state is enforced, not assumed.
 6. **Pay DECLINE.** Order stays `PENDING_PAYMENT`; no stock is consumed.
 7. **Pay APPROVE.** Order becomes `PAID`, `paidAt` appears, receipt now returns `200`.
-8. **Retry APPROVE with a new key.** Outcome is still `APPROVED`, `paidAt` and version do not
+8. **Retry APPROVE with a new key.** Outcome is still `APPROVED`, `status` and `paidAt` do not
    change — demonstrates the absorbing PAID state.
 9. **Open the API activity panel.** Pick any request id, then grep the backend log:
    `grep <requestId> logs/coffee-shop.log`. The same id appears in `http_request` and in the

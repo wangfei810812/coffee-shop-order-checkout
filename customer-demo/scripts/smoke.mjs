@@ -148,7 +148,6 @@ async function main() {
   assert.equal(approved.data.order.status, 'PAID');
   assert.ok(approved.data.order.paidAt, 'paidAt must be set after APPROVE');
   const paidAt = approved.data.order.paidAt;
-  const version = approved.data.order.version;
   pass('APPROVE marks order PAID', `paidAt ${paidAt}`);
 
   // 8. A different key after PAID is a harmless no-op.
@@ -159,8 +158,8 @@ async function main() {
   expectStatus(lateRetry, 200, 'POST payment retry with new key');
   assert.equal(lateRetry.data.outcome, 'APPROVED');
   assert.equal(lateRetry.data.order.paidAt, paidAt);
-  assert.equal(lateRetry.data.order.version, version);
-  pass('PAID is absorbing', `version stays ${version}`);
+  assert.equal(lateRetry.data.order.status, 'PAID');
+  pass('PAID is absorbing', 'status and paidAt unchanged');
 
   // 9. GET /api/v1/orders/{id}/receipt
   const receipt = await request('GET', `/api/v1/orders/${order.id}/receipt`);
@@ -172,12 +171,12 @@ async function main() {
   assert.equal(receipt.data.paidAt, paidAt);
   assert.equal(receipt.data.lines.length, 2);
   for (const line of receipt.data.lines) {
-    assert.ok(line.nameSnapshot, 'receipt line must expose nameSnapshot for the UI');
+    assert.ok(line.name, 'receipt line must expose name for the UI');
     assert.ok(Number.isInteger(line.unitPriceMinor), 'receipt line must expose unitPriceMinor');
     assert.ok(Number.isInteger(line.lineTotalMinor), 'receipt line must expose lineTotalMinor');
   }
   pass('receipt matches paid order and exposes line details',
-    `${subtotal} - ${discount} = ${total}, 2 lines with nameSnapshot`);
+    `${subtotal} - ${discount} = ${total}, 2 lines with name`);
 
   // 10. Round 2: the customer modifies the order. Reusing the CREATE key with a
   // different payload must fail; a fresh key creates a second, independently priced order.
