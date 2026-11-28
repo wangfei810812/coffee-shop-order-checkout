@@ -1,8 +1,9 @@
 package com.springer.coffee.app.web;
 
-import com.springer.coffee.api.model.Menu;
+import com.springer.coffee.api.model.ApiMenu;
 import com.springer.coffee.app.config.AppStartupProperties;
 import com.springer.coffee.catalog.domain.Category;
+import com.springer.coffee.catalog.domain.ComboOffer;
 import com.springer.coffee.catalog.domain.MenuItem;
 import com.springer.coffee.catalog.repository.CatalogRepository;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,7 +30,7 @@ public class MenuController {
     }
 
     @GetMapping
-    public Menu getMenu() {
+    public ApiMenu getMenu() {
         // One read of each table: category names come from the category row, not from a
         // translation table in code, so an owner can rename a section without a deploy.
         Map<String, Category> categoriesById = catalog.findAllCategories();
@@ -46,7 +47,7 @@ public class MenuController {
         List<MenuItem> items = itemsById.values().stream()
                 .sorted(Comparator.comparing(MenuItem::id))
                 .toList();
-        List<com.springer.coffee.catalog.domain.ComboOffer> offers = catalog.findActiveOffers();
+        List<ComboOffer> offers = catalog.findActiveOffers();
 
         return mapper.toMenu(new ApiMapper.MenuView(
                 properties.getCurrency(), categories, items, offers));

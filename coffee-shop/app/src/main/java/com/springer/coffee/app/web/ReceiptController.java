@@ -1,6 +1,6 @@
 package com.springer.coffee.app.web;
 
-import com.springer.coffee.api.model.Receipt;
+import com.springer.coffee.api.model.ApiReceipt;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.orders.domain.Order;
@@ -28,7 +28,7 @@ public class ReceiptController {
     }
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Receipt> receipt(@PathVariable String orderId) {
+    public ResponseEntity<ApiReceipt> receipt(@PathVariable String orderId) {
         UUID id;
         try {
             id = UUID.fromString(orderId);

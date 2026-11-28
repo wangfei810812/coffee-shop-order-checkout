@@ -60,6 +60,9 @@
                             <generateSupportingFiles>false</generateSupportingFiles>
                             <generateModels>true</generateModels>
                             <modelPackage>com.springer.coffee.api.model</modelPackage>
+                            <modelNamePrefix>Api</modelNamePrefix>
+                            <!-- Without this mapping the ApiError schema becomes ApiApiError. -->
+                            <modelNameMappings>ApiError=ApiError</modelNameMappings>
                             <typeMappings>
                                 <typeMapping>OffsetDateTime=java.time.Instant</typeMapping>
                             </typeMappings>

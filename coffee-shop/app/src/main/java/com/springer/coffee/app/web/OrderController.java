@@ -1,8 +1,9 @@
 package com.springer.coffee.app.web;
 
-import com.springer.coffee.api.model.Order;
+import com.springer.coffee.api.model.ApiOrder;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
+import com.springer.coffee.orders.domain.Order;
 import com.springer.coffee.orders.repository.OrderRepository;
 import com.springer.coffee.orders.service.CreateOrderService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,7 +37,7 @@ public class OrderController {
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Order> create(
+    public ResponseEntity<ApiOrder> create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
             HttpServletRequest request) throws IOException {
         if (idemKey == null || idemKey.isBlank()) {
@@ -49,9 +50,9 @@ public class OrderController {
     }
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Order> get(@PathVariable String orderId) {
+    public ResponseEntity<ApiOrder> get(@PathVariable String orderId) {
         UUID id = parseId(orderId);
-        com.springer.coffee.orders.domain.Order order = orders.findById(id)
+        Order order = orders.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
         return ResponseEntity.ok(mapper.toOrder(order));

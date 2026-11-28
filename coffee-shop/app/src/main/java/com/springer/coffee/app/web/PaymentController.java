@@ -1,6 +1,6 @@
 package com.springer.coffee.app.web;
 
-import com.springer.coffee.api.model.PaymentResult;
+import com.springer.coffee.api.model.ApiPaymentResult;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.payment.service.PaymentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,7 +31,7 @@ public class PaymentController {
 
     @PostMapping(value = "/{orderId}/payments/mock",
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<PaymentResult> pay(
+    public ResponseEntity<ApiPaymentResult> pay(
             @PathVariable String orderId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idemKey,
             HttpServletRequest request) throws IOException {

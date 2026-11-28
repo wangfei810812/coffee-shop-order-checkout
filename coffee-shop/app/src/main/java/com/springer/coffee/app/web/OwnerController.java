@@ -1,6 +1,6 @@
 package com.springer.coffee.app.web;
 
-import com.springer.coffee.api.model.PaidOrdersResponse;
+import com.springer.coffee.api.model.ApiPaidOrdersResponse;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.orders.repository.OrderRepository;
@@ -25,7 +25,7 @@ public class OwnerController {
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<PaidOrdersResponse> paidOrders(
+    public ResponseEntity<ApiPaidOrdersResponse> paidOrders(
             @RequestParam(name = "status", required = false, defaultValue = "PAID") String status) {
         if (!"PAID".equals(status)) {
             throw ApiException.validation("Only status=PAID is supported in this slice");
