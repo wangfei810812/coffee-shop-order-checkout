@@ -215,7 +215,7 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 - [API usage guide](docs/api-usage.md) — sample requests and the error-code register
 - [Demo guide](docs/demo-guide.md) — pre-flight, 5-minute script, deep-dive map
 - [Verification report](docs/verification-report.md) — commands, expected-result register, test breakdown
-- [Discussion notes](../docs/phase0/discussion-notes.md) — term cards and worked answer outlines
+- [Design notes](../docs/phase0/discussion-notes.md) — the design questions and how the code answers them
 - [ADRs](../docs/phase0/adr/) — phase-0 decision records
 - [Contract and expected results](../docs/phase0/INDEX.md) — the specification that preceded code
 
@@ -230,7 +230,7 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 | 4 — API layer | DONE | 12 MockMvc tests; 6 endpoints |
 | 5 — end-to-end expected results | DONE | 12 real-HTTP tests + live smoke |
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
-| 7 — discussion notes | DONE | term cards and worked answer outlines in `docs/phase0/` |
+| 7 — design notes | DONE | terms, decision template and answers to the design questions in `docs/phase0/` |
 
 `mvn clean verify`: **92 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
 requires a Docker daemon). See `docs/verification-report.md` for the full run record.

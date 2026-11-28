@@ -63,7 +63,7 @@ stateDiagram-v2
 1. **第一层 · key 重放**：`(PAY, key)` 命中且 hash 相同 → 直接返回 `response_snapshot`，不进入业务。
 2. **第二层 · 状态守卫**：即使 key 不同，只要 `status==PAID` → T4/T5 no-op。
 
-> 规范只要求创建期"同 key 同 payload"幂等；支付期额外要求"不同 key 重试也无害"。因此**状态守卫是必需的，不能只靠 key**——这是本切片最容易被答辩追问的点。
+> 规范只要求创建期"同 key 同 payload"幂等；支付期额外要求"不同 key 重试也无害"。因此**状态守卫是必需的，不能只靠 key**——这是本切片最容易含混的边界。
 
 ### 5.2 `UNKNOWN_CLIENT_RECEIPT`（提交后传输中断）
 | 阶段 | 处理 |

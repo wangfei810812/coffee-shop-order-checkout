@@ -32,7 +32,7 @@
 ## 验证方式
 - O07：两个并发 APPROVE 竞争同一最后库存 → 至多一个 200，另一个 409 `INSUFFICIENT_STOCK`；DB 中 stock=0，无负数。
 - O06：独立闭库重开核对 `orders.version=1`、`status=PAID`、库存恰好减一次。
-- 反向：临时移除 DB CHECK 后测试仍能通过应用逻辑，但架构审阅记录"失去最后防线"——用于答辩说明为何保留。
+- 反向：临时移除 DB CHECK 后测试仍能通过应用逻辑，但架构审阅记录"失去最后防线"——这是保留该约束的依据。
 
 ## 同步点
 `02-data-model-er.md` §3.2/§5、`03-state-machine.md` T2/T6、`04-invariants.md` S-1/S-6/S-7、`07-expected-results.md` O06/O07。

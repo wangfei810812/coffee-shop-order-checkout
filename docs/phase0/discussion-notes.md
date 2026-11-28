@@ -1,17 +1,17 @@
-# Discussion notes — Senior Backend
+# Design notes — the questions this design has to answer
 
-This document turns the implementation into material for the 60-minute discussion. It is
-written in English because the discussion is likely to be conducted in English. It is organised
-around the four things a reviewer tends to check first:
+This document collects the design questions the assignment and the specification raise, and
+records how the implementation answers each one. It is written in English to match the code and
+the contract. It is organised around four properties of the delivered slice:
 
-| What a reviewer checks first | Where this repository answers it |
+| Property | Where it is answered |
 |---|---|
-| Does it start at all, without hand-holding? | `StartupGuard`, `AppStartupProperties`, packaged-jar single command, pre-flight in `demo-guide.md` |
-| Is there engineering beyond the happy path? | `X-Request-Id` filter + MDC + idempotency record, with a precise distinction from `Idempotency-Key` |
-| Is the boundary of each responsibility clear, and are trade-offs owned? | `design-note.md` §2–§5, this document's term cards and five-part answers |
-| Can the reasoning be followed out loud? | The five-part template below; one diagram per complex topic; the demo script |
+| Starts without hand-holding | `StartupGuard`, `AppStartupProperties`, packaged-jar single command, pre-flight in `demo-guide.md` |
+| Engineering beyond the happy path | `X-Request-Id` filter + MDC + idempotency record, with a precise distinction from `Idempotency-Key` |
+| Clear responsibility boundaries, owned trade-offs | `design-note.md` §2–§5, the terms table and the decision template below |
+| Reasoning that can be followed end to end | The five-part template below; one diagram per complex topic; the demo script |
 
-## 1. Answer template — use it for every design question
+## 1. How decisions are stated
 
 > **Conclusion → Constraints → Options → Choice → Cost & mitigation → Validation**
 
@@ -26,7 +26,7 @@ Example (where to deduct stock):
 > in production by reservation or reconciliation (ADR-006). **Validation:** O05 proves a decline
 > leaves stock unchanged; O06 proves exactly one decrement; O07 proves the last-item race.
 
-## 2. Term cards — say these precisely
+## 2. Terms, precisely defined
 
 | Term | Precise meaning in this system | Common confusion to avoid |
 |---|---|---|
@@ -41,27 +41,27 @@ Example (where to deduct stock):
 | Price snapshot | Values copied into `order_line` at creation; reads never join live prices | A changed catalogue does not mutate old orders |
 | Modular monolith | One deployable, one DB, strict downward module dependencies | Not a distributed system; no service boundary crossing |
 
-## 3. Likely deep questions and worked answers
+## 3. Design questions and their answers
 
-### Q1. Walk me through APPROVE and why it cannot double-decrement.
+### Q1. Why can APPROVE not double-decrement?
 Four independent guards (see `design-note.md` §4): state-machine decision, row locks on order and
 inventory in deterministic order, conditional `UPDATE ... WHERE stock >= qty` with row-count
 check, and a database `CHECK (stock >= 0)`. The success command is inserted in the same
 transaction, so a crash before commit leaves no partial effect. After PAID, both the key layer
 and the state guard independently produce a harmless no-op. Evidence: O06, O07.
 
-### Q2. Two customers want the last croissant. What exactly happens?
+### Q2. Two customers want the last croissant — what exactly happens?
 Both transactions lock different order rows, then contend for the same `menu_item` row. The
 first decrements to zero, transitions to PAID and commits; the second acquires the lock, sees
 insufficient stock, receives 409 and rolls back with no state change. Locking inventory in
 sorted item-id order prevents a deadlock when baskets overlap in different orders. Evidence:
 O07 uses a `CountDownLatch`, not `sleep`.
 
-### Q3. Why not reserve stock at order creation?
-It would make DECLINE non-destructive only with a reservation state plus expiry, adding a third
-state and compensation logic. The assignment's state machine has two states; correctness is
-easier to demonstrate with a single authoritative check at payment. Cost and migration path are
-explicit in ADR-006. Say the cost out loud — do not pretend the choice is free.
+### Q3. Why is stock not reserved at order creation?
+Reservation would make DECLINE non-destructive only with a reservation state plus expiry, adding
+a third state and compensation logic. The assignment's state machine has two states; correctness
+is easier to demonstrate with a single authoritative check at payment. The cost and the migration
+path are recorded in ADR-006 rather than left implicit.
 
 ### Q4. How does idempotency work with a different key after PAID?
 The key layer handles same-key replays. The state guard handles different keys: once the order
@@ -69,12 +69,12 @@ is PAID, `PaymentStateMachine.decide` returns APPROVED with `shouldTransition=fa
 lock, no decrement, no version increment. This is required by the spec and is why PAID is
 absorbing. A late DECLINE also resolves to APPROVED rather than rolling back.
 
-### Q5. How would you move from mock payments to a real async provider?
+### Q5. How would mock payments move to a real async provider?
 Add `PAYMENT_INITIATED`/`EXPIRED` states, make the webhook idempotent by provider event id with a
 unique constraint and signature verification, handle out-of-order and at-least-once delivery,
 move the stock transition into the callback transaction, add reconciliation for timeouts. The
-hard trade-off: money may be captured before local stock is checked, so you either reserve stock
-before initiating payment or compensate with a refund. This is the price of ADR-001.
+hard trade-off: money may be captured before local stock is checked, so either stock is reserved
+before payment is initiated, or a refund compensates. This is the price of ADR-001.
 
 ### Q6. Why a modular monolith and not microservices?
 Atomic stock decrement and the PAID transition belong in one transaction; splitting them
@@ -82,26 +82,26 @@ requires a saga and eventual consistency. A monolith keeps the invariant cheap a
 Cost: deployment coupling and discipline to avoid cross-module writes. Maven module dependencies
 are strictly downward as a structural guard.
 
-### Q7. How do you know your tests are effective?
+### Q7. Why are the tests considered effective?
 They assert business outcomes, not implementation details: version exactly 1, stock exactly
 decremented once, byte-identical replay, one PAID row after a race. Negative tests assert zero
 orders and zero success commands after failures. The E2E layer uses a real HTTP server plus a
 separate DB connection. Known gaps are listed rather than hidden: no sustained-load isolation
 tuning and no real-PostgreSQL run locally.
 
-### Q8. What would you fix with more time?
+### Q8. What would change with more time?
 A reservation state for real async payment; `event_outbox` for audit and webhook consumption; a
 configurable TTL for idempotency records; contract tests generated from `openapi.yaml`; and a
-load test to validate the lock strategy under contention. Order them by risk, not novelty.
+load test to validate the lock strategy under contention. Ordered by risk, not novelty.
 
-### Q9. A customer says payment succeeded but the receipt is wrong. What do you look at?
+### Q9. A receipt is reported wrong — how is it diagnosed?
 Start with `X-Request-Id`: one `http_request` line gives method, path, status and latency, and the
 same id is stored in `idempotency_record.request_id`. Then follow `orderId`/`idemScope`/`idemKey`
 in MDC to `order_created` and `payment_approved` to verify the commit happened and see the exact
 version/paidAt. A `payment_noop_after_paid` line explains a retry with a different key; a
 `payment_stock_shortage` WARN explains a 409. Business errors carry the stable code without a
-stack trace; only unexpected failures carry a stack. Say explicitly that credentials, headers,
-query strings and bodies are not logged — debugging must not become a data leak.
+stack trace; only unexpected failures carry a stack. Credentials, headers, query strings and
+bodies are never logged, so debugging cannot become a data leak.
 
 ## 4. Responsibility boundaries — one sentence per layer
 
@@ -113,20 +113,20 @@ query strings and bodies are not logged — debugging must not become a data lea
 - `common`: money arithmetic, stable error codes, canonicalization, MDC helper — no Spring/JDBC
   dependencies (only the SLF4J API).
 
-## 5. Rehearsal checklist
+## 5. Verification checklist
 
 - [ ] `mvn clean verify` from a clean checkout: 92 tests, 1 skipped (Testcontainers).
 - [ ] Start the packaged jar with `--spring.profiles.active=local`; health UP in under 10s.
 - [ ] Run `scripts/smoke.sh`; final line `SMOKE OK`.
-- [ ] Say the five-part answer for "where do you deduct stock" without looking.
-- [ ] Draw the state machine and the four guards from memory.
-- [ ] Explain the difference between `Idempotency-Key` and `X-Request-Id` in one sentence.
-- [ ] Trace one order across `http_request` → `order_created` → `payment_approved` by request id.
-- [ ] State three things that are explicitly NOT implemented, before being asked.
+- [ ] The five-part explanation for "where stock is deducted" is written down: §1 here, ADR-001.
+- [ ] The state machine and its four guards are diagrammed: `03-state-machine.md`, `design-note.md` §4.
+- [ ] The `Idempotency-Key` / `X-Request-Id` distinction is stated in one sentence: §2 here, `05` §5.
+- [ ] One order is traceable across `http_request` → `order_created` → `payment_approved` by request id: `LoggingIntegrationTest`.
+- [ ] Three explicitly unimplemented items are listed: `06` §4, README Limitations.
 
-## 6. Honesty rules
+## 6. Scope and honesty
 
-- `NOT_RUN` means not run. Never say the PostgreSQL test passed locally; it self-skipped.
+- `NOT_RUN` means not run: the PostgreSQL test self-skips without Docker and is never reported as passing.
 - Local persistent H2 state does not prove a real business event occurred.
 - Basic auth is a local demo shortcut, not a production security control.
 - Optional extensions were not traded away against the required tests.

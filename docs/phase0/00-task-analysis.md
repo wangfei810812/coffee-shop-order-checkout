@@ -11,7 +11,7 @@
 - **形式**：5–8 小时离线作业 + 60 分钟结构化在线讨论（Senior Backend 轨道）。
 - **范围刻意收窄**：只实现「Order and Checkout」垂直切片，不是完整咖啡店产品。原文强调 *Prioritize correctness, persistence, API compatibility, tests and reproducible startup*。
 - **技术栈**：Java/Spring Boot 或 Kotlin/http4k；模块化单体（modular monolith）；API-first（OpenAPI 契约先行）。
-- **重点不在功能数量，而在「能不能把正确性、边界和可复现性讲清楚」**——这正是任务书 "Prioritize correctness, persistence, API compatibility, tests and reproducible startup" 的直接含义。
+- **重点不在功能数量，而在正确性、边界与可复现性能否被清晰说明**——这正是任务书 "Prioritize correctness, persistence, API compatibility, tests and reproducible startup" 的直接含义。
 
 ### 1.2 必须交付的六条 API
 | 端点 | 核心职责 | 关键约束 |
@@ -33,7 +33,7 @@
 7. 小票仅 PAID；队列排序 `paidAt ASC` + 稳定 tie-breaker。
 8. Owner 端点需认证；密码不明文；不记录凭据。
 
-### 1.4 业务数据锚点（讨论现场要能脱口而出）
+### 1.4 业务数据锚点
 - 商品：Cappuccino 450/库存10、Croissant 350/库存8、Cookie 250/库存12（USD minor units）。
 - 活动：Cappuccino + Croissant，bundle 700 → 每对省 100。
 - 样例购物车：2×Cappuccino + 1×Croissant → subtotal 1250，discount 100，total 1150。
@@ -62,7 +62,7 @@ PENDING_PAYMENT ──DECLINE──────────> PENDING_PAYMENT
 PAID ──APPROVE(不同 key 重试)──────> PAID（no-op，返回原结果，不扣库）
 PAID ──DECLINE(迟到回调)───────────> PAID（不得回退）
 ```
-关键点：**PAID 是终态**。讨论中很可能被问到「已 PAID 又收到 DECLINE 怎么办」——必须回答「单调状态机，忽略/安全重放，不回退」。
+关键点：**PAID 是终态**。已 PAID 后再收到 DECLINE 属迟到回调，按单调状态机安全忽略或重放，不回退。
 
 ### 2.3 事务边界（本任务的心脏）
 APPROVE 必须在**一个事务内**完成四件事：
@@ -78,7 +78,7 @@ APPROVE 必须在**一个事务内**完成四件事：
 - 边界：数量为 0 → 0 对；bundle 价格 > 单买之和 → 配置应拒绝或折扣 clamp；**重叠活动**需确定性分配（按节省额降序消耗单元）或配置期禁止重叠。
 - 全整数运算，long/int64 防溢出。
 
-### 2.5 幂等的双命名空间（最容易讲糊的地方）
+### 2.5 幂等的双命名空间（最容易含混的地方）
 - **创建幂等**：`scope=CREATE` + key + 规范化 payload 哈希。同 key 同 payload → 重放 201 与原 JSON；同 key 异 payload → 409 `IDEMPOTENCY_KEY_REUSED`，原订单不变。payload 必须先做 **canonicalization**（字段排序、空白归一），否则语义相同但字节不同的 JSON 会误判冲突。
 - **支付幂等**：`scope=PAY` + key 做结果重放；但**真正的防护是订单状态**——「不同 key 重试也不重复扣库」要求有第二层状态守卫（`if status==PAID → no-op`）。
 - 明确：key 不是全局唯一，而是 `(scope, key)` 唯一；要能解释为什么（否则创建 key 会误伤支付）。
@@ -90,7 +90,7 @@ APPROVE 必须在**一个事务内**完成四件事：
 ---
 
 ## 三、八条最小验证用例（逐条对应「证明什么」）
-| 用例 | 证明的不变量 | 常见失分点 |
+| 用例 | 证明的不变量 | 常见错误实现 |
 |---|---|---|
 | 定价 2C+1Cr = 1150 | 整数定价 + min() 逻辑 | 用 double 算钱；discount 算成 200 |
 | 非法数量/商品 → 4xx + 稳定码，无落单 | 校验前置、错误码稳定、不产生副作用 | 返回 500；校验发生在事务中但没回滚 |
@@ -103,73 +103,78 @@ APPROVE 必须在**一个事务内**完成四件事：
 
 ---
 
-## 四、评审可能深挖的点（期望回答方向）
+## 四、边界问题与决策依据
 
 ### 4.1 支付状态机
-- 问：状态有几种？谁能触发转移？PAID 收到 DECLINE/迟到 APPROVE 怎么办？
-- 期望：单调转移、PAID 终态、非法转移映射 409 而非 500、能对「超时 UNKNOWN」给出用同 key 查回原结果的策略。
-- 追问：APPROVE 成功但响应丢失（客户端 UNKNOWN）怎么办？→ 不换新 key 自动重做；用同 key 幂等重放；跨 key 靠状态守卫。
+- **状态与转移权**：两态单调转移，只有 APPROVE / DECLINE 能触发；PAID 是终态，迟到的 DECLINE 或 APPROVE 按 no-op 处理，不回退。
+- **非法转移**：映射 409 而非 500。
+- **响应丢失（客户端 UNKNOWN）**：不换新 key 自动重做；同 key 幂等重放取回原结果；跨 key 由状态守卫兜底。
 
 ### 4.2 数据库隔离与事务边界
-- 问：用什么隔离级别？为什么 READ_COMMITTED + `FOR UPDATE` 够不够？乐观锁 vs 悲观锁怎么选？
-- 期望：能说清「隔离级别解决的是读现象，行锁解决的是写竞争」；`@Transactional` 回滚规则（默认只回滚 RuntimeException）、自调用失效、checked exception 不回滚；若用乐观锁要讲 version 冲突重试与饿死风险。
-- 追问：事务里放远程调用会怎样？→ 本任务刻意把 mock 支付做成同库同事务；真实网关必须移出事务，引出 outbox/saga。
+- **隔离级别与锁的分工**：READ_COMMITTED + `SELECT ... FOR UPDATE` 足够——隔离级别解决读现象，行锁解决写竞争。
+- **`@Transactional` 的坑**：默认只回滚 RuntimeException；自调用不经代理会失效；checked exception 不回滚。
+- **乐观锁备选**：需处理 version 冲突重试与饿死风险。
+- **事务内的远程调用**：本切片把 mock 支付做成同库同事务；真实网关必须移出事务，落到 outbox / saga。
 
-### 4.3 竞态与超卖（最高频深度题）
-- 问：最后一杯库存，两个 APPROVE 同时到，怎么保证只有一个成功？
-- 期望：行锁/原子条件更新 `UPDATE ... WHERE stock >= qty` + 受影响行数判定；DB `CHECK(stock>=0)` 作最后防线；固定加锁顺序防死锁；唯一约束兜底 orderNumber/key。
-- 追问：为什么不在创建订单时扣库存？→ 因为 DECLINE 必须非破坏性；创建期检查只是 UX 快速失败，权威检查必须在 APPROVE 的锁内完成（两次检查职责不同，这是关键区分）。
+### 4.3 竞态与超卖（最重要的边界）
+- **两个 APPROVE 争最后一件**：原子条件更新 `UPDATE ... WHERE stock >= qty` + 受影响行数判定；`CHECK (stock >= 0)` 作最后防线；固定加锁顺序防死锁；orderNumber 与 key 由唯一约束兜底。
+- **为什么创建期不扣库**：DECLINE 必须非破坏性；创建期检查只是 UX 快速失败，权威检查必须在 APPROVE 的锁内完成——两次检查职责不同，这是关键区分。
 
 ### 4.4 幂等键生命周期
-- 问：key 存哪里、存多久、payload 怎么比、跨端点能复用吗、并发同 key 如何？
-- 期望：`(scope,key)` 唯一索引 + payload 规范化哈希 + 原子插入；响应快照一起存以便原样重放；TTL 策略与「TTL 过期后旧请求重放」的风险；并发同 key 一个成功一个冲突要靠 DB 约束而非应用层 check-then-act。
+- **存储与比对**：`(scope, key)` 唯一索引 + payload 规范化哈希 + 原子插入；响应快照一起存以便原样重放。
+- **TTL**：需明确过期策略，以及「TTL 过期后旧请求重放」的风险。
+- **并发同 key**：一个成功、一个冲突，靠 DB 唯一约束而非应用层 check-then-act。
+- **跨端点**：key 不是全局唯一，`(scope, key)` 才唯一，否则创建 key 会误伤支付。
 
 ### 4.5 错误映射（400 / 409 / 422 / 404 的边界）
-- 期望：400=语法/结构错（缺 key、坏 UUID、quantity 越界）；422=语义错（未知 itemId、商品不可售）；409=状态冲突（库存不足、幂等冲突、未支付取小票）；404=订单不存在；401=owner 未认证且带 `WWW-Authenticate`。错误码稳定、可机读、写进契约；业务失败绝不 500。
-- 追问：为什么未知 itemId 用 422 而不是 404？→ URL 指向的集合资源存在，问题在请求体的语义内容。
+- **边界**：400=语法/结构错（缺 key、坏 UUID、quantity 越界）；422=语义错（未知 itemId、商品不可售）；409=状态冲突（库存不足、幂等冲突、未支付取小票）；404=订单不存在；401=owner 未认证且带 `WWW-Authenticate`。
+- **未知 itemId 用 422 而非 404**：URL 指向的集合资源存在，问题在请求体的语义内容。
+- 错误码稳定、可机读、写进契约；业务失败绝不 500。
 
 ### 4.6 模块边界（modular monolith）
-- 期望能画出：menu（目录/活动/库存读）、ordering（订单聚合、定价快照、状态机）、payment（mock 网关与转移）、owner/identity（认证、已付队列）、shared（Money、Error、Idempotency）。依赖单向，通过端口/接口通信，禁止跨模块直接改表。
-- 追问：为什么单体不拆微服务？→ 单库单事务是原子扣库的最简单保证；代价是部署耦合与纪律成本。再问「以后拆出去怎么办」→ saga + outbox + 最终一致 + 补偿，正好衔接到下一题。
+- **划分**：menu（目录/活动/库存读）、ordering（订单聚合、定价快照、状态机）、payment（mock 网关与转移）、owner/identity（认证、已付队列）、shared（Money、Error、Idempotency）。依赖单向，通过端口/接口通信，禁止跨模块直接改表。
+- **为什么不拆微服务**：单库单事务是原子扣库的最简单保证；代价是部署耦合与纪律成本。将来若拆，路径是 saga + outbox + 最终一致 + 补偿。
 
 ### 4.7 测试有效性
-- 期望：定价/状态机用纯单测；仓储用真 DB 集成测试（H2/Postgres + Testcontainers）；竞态测试用 CyclicBarrier/CountDownLatch 同步两个线程，**不用 sleep**；断言业务可观察结果（一次 PAID、库存恰好减 1、无负数），不断言实现细节；契约测试校验响应符合 openapi。
-- 追问：哪个测试能抓住「重复扣库」bug？去掉 DB CHECK 哪个测试会失败？——考察是否真的测到了不变量。
+- **分层**：定价与状态机用纯单测；仓储用真 DB（H2/Postgres + Testcontainers）；竞态用 CyclicBarrier/CountDownLatch 同步两个线程，不用 sleep；断言业务可观察结果（一次 PAID、库存恰好减 1、无负数），不断言实现细节；契约测试校验响应符合 OpenAPI。
+- **有效性自检**：哪个用例能抓住「重复扣库」？去掉 DB CHECK 后哪个用例会失败？——答不出来即说明没测到不变量。
 
-### 4.8 从 mock 支付到异步 provider 回调（任务书明示会问）
-- 期望：新增 PAYMENT_INITIATED / EXPIRED 等状态；webhook 按 provider event id 幂等（唯一约束）、签名校验、乱序与至少一次投递、对账与超时；关键 tradeoff：钱已在网关捕获但本地库存不足 → 要么下单前预占库存（reservation + 过期释放），要么支付后补偿退款。**这正是「创建期不扣库」决策在真实世界付出的代价**，能讲到这里就是深度。
+### 4.8 从 mock 支付到异步 provider 回调（assignment §7 明确要求讨论）
+- **迁移路径**：新增 PAYMENT_INITIATED / EXPIRED 等状态；webhook 按 provider event id 幂等（唯一约束）、签名校验、乱序与至少一次投递、对账与超时。
+- **关键 tradeoff**：钱已在网关捕获但本地库存不足 → 要么下单前预占库存（reservation + 过期释放），要么支付后补偿退款。**这正是「创建期不扣库」决策在真实世界付出的代价。**
 
 ### 4.9 价格快照与目录变更
-- 期望：快照落在 order_line 与订单汇总；GET/小票都读快照；目录改价不影响历史订单；tradeoff = 历史价格可能与当前目录不一致（这是特性不是 bug，利于审计/纠纷）。
+- **快照位置**：落在 order_line 与订单汇总；GET 与小票都读快照；目录改价不影响历史订单。
+- **代价**：历史价格可能与当前目录不一致——这是特性不是 bug，利于审计与纠纷处理。
 
 ### 4.10 可观测性与 Tracking ID
-- 期望：请求级 correlation id 贯穿 MDC、日志、错误响应、幂等记录；能区分 request id / idempotency key / order id / payment attempt id 四种标识；日志不记录凭据。
+- **贯穿链路**：请求级 correlation id 贯穿 MDC、日志、错误响应、幂等记录；区分 request id / idempotency key / order id / payment attempt id 四种标识；日志不记录凭据。
 
 ---
 
-## 五、交付要求 → 评审关注点 → 本仓库的体现
+## 五、交付要求 → 设计关注点 → 本仓库的体现
 
-| 交付要求 | 评审关注点 | 体现方式 |
+| 交付要求 | 设计关注点 | 体现方式 |
 |---|---|---|
-| 一条命令能起来，缺配置时给出明确错误 | 可复现交付 / demo-ready | `docker compose up --build` + healthcheck；启动期配置校验 fail-fast，缺配置给明确错误而非 NPE；seed 幂等；`scripts/smoke.sh` 跑通六端点并断言状态码；固定依赖版本，避免现场联网拉取 |
-| 请求级 correlation id 贯穿全链路 | 可观测性直觉 | `X-Request-Id` → filter → MDC → 日志 → 错误响应 → 幂等记录 → demo 活动面板；精确区分 request id / idempotency key / order id / payment attempt id 四种标识 |
-| 概念精确、职责边界清楚 | 概念精确性 + 边界感 | 「术语卡片」：事务原子性/隔离性、ACID vs CAP、幂等 vs exactly-once、乐观/悲观锁、401 vs 403、409 vs 422、`@Transactional` 传播与回滚；每层职责一句话：Controller=HTTP 转换与形状校验，Application=事务边界与编排，Domain=规则与状态机，Repository=仅持久化；每个决策用「背景→选项→选择→代价→验证」五段式表达 |
-| 结论先行、结构化表达 | 结构化沟通 | 先画状态机与模块图再讲细节，用图承载复杂度；PREP（Point-Reason-Example-Point）或 SCQA；不确定先澄清「您问的是 A 还是 B」而不是发散 |
+| 一条命令能起来，缺配置时给出明确错误 | 可复现交付 | `docker compose up --build` + healthcheck；启动期配置校验 fail-fast，缺配置给明确错误而非 NPE；seed 幂等；`scripts/smoke.sh` 跑通六端点并断言状态码；固定依赖版本，避免运行时联网拉取 |
+| 请求级 correlation id 贯穿全链路 | 可观测性 | `X-Request-Id` → filter → MDC → 日志 → 错误响应 → 幂等记录 → demo 活动面板；精确区分 request id / idempotency key / order id / payment attempt id 四种标识 |
+| 概念精确、职责边界清楚 | 概念精确与职责边界 | 术语边界：事务原子性/隔离性、ACID vs CAP、幂等 vs exactly-once、乐观/悲观锁、401 vs 403、409 vs 422、`@Transactional` 传播与回滚；每层职责一句话：Controller=HTTP 转换与形状校验，Application=事务边界与编排，Domain=规则与状态机，Repository=仅持久化；每个决策用「背景→选项→选择→代价→验证」五段式表达 |
+| 结论先行、结构化表达 | 结构化表达 | 先画状态机与模块图再展开细节，用图承载复杂度；表达用 PREP（Point-Reason-Example-Point）或 SCQA；歧义先界定范围（A 还是 B），不发散 |
 
-**归纳：评审关注「交付可靠性 → 代码所有权 → 工程化意识 → 概念精确与边界清晰 → 显式权衡 → 结构化表达」这条链。** 前两项靠流程保证，中间两项靠设计文档与术语准备，最后一项靠演练——它决定前面所有技术深度能否被看见。
+**归纳：交付可靠性 → 代码所有权 → 工程化意识 → 概念精确与边界清晰 → 显式权衡 → 结构化表达，这条链是本次任务的评价主线。** 前两项由流程保证，中间两项由设计文档与术语约定保证，最后一项由表达保证。
 
 ---
 
-## 六、如何在给定任务里「可见地」体现这些素养
+## 六、让上述要求可见的工件
 
-建议刻意产出以下工件，每个都对应一项交付要求：
-1. **README 顶部放「一键启动 + Smoke 命令 + 演示脚本」** → 回应启动失败。
-2. **`design-note.md` 用 ADR 表格**记录六个决策：价格快照、扣库时机、锁策略、幂等作用域、单体边界、mock→回调迁移路径。每行含「选择/理由/代价/验证」→ 回应取舍讨论不深入。
-3. **请求链路图 + 状态机图**（哪怕手画进 README）→ 回应表达不清，也给自己一个讲述锚点。
-4. **日志示例片段**展示 correlation id 串起 create/pay → 放大 Tracking ID 加分项。
+以下工件各自对应一项交付要求：
+1. **README 顶部放「一键启动 + Smoke 命令 + 演示脚本」** → 消除启动失败风险。
+2. **`design-note.md` 用 ADR 表格**记录六个决策：价格快照、扣库时机、锁策略、幂等作用域、单体边界、mock→回调迁移路径。每行含「选择/理由/代价/验证」→ 让每项取舍有据可查。
+3. **请求链路图 + 状态机图**（哪怕手画进 README）→ 让结构一眼可见，也为文档提供叙述锚点。
+4. **日志示例片段**展示 correlation id 串起 create/pay → 体现 correlation id 的端到端贯穿。
 5. **错误码表**写进 OpenAPI 与 README → 体现 API-first 与边界清晰。
-6. **测试命名即规格**：如 `approve_with_last_item_concurrently_deducts_exactly_once` → 让评审一眼看到不变量意识。
-7. ** Limitations 段**主动写清楚：Basic 仅 demo、无真实支付、无并发压测、库存无预占 → 诚实标注 UNKNOWN，比吹嘘更能建立信任。
+6. **测试命名即规格**：如 `approve_with_last_item_concurrently_deducts_exactly_once` → 不变量在测试名里直接可见。
+7. ** Limitations 段**主动写清楚：Basic 仅 demo、无真实支付、无并发压测、库存无预占 → 诚实标注 UNKNOWN，比扩大声明更可信。
 
 ---
 
@@ -195,34 +200,34 @@ APPROVE 必须在**一个事务内**完成四件事：
 **Phase 5 — 端到端与契约验证**
 - 真实 HTTP 请求跑 8 条验收用例；响应对 OpenAPI schema 校验；demo 脚本固化示例请求与断言。
 
-**Phase 6 — 文档与演练**
-- README、design-note（ADR）、示例请求、限制声明、AI 辅助声明；演示全流程演练 ≥1 次；按第四节问题清单出声自测。
+**Phase 6 — 文档与演示**
+- README、design-note（ADR）、示例请求、限制声明、AI 辅助声明；演示脚本完整跑通 ≥1 次；逐条核对第四节的边界问题。
 
-**Phase 7 — 讲解准备**
-- 一页纸术语卡、一页纸五段式取舍清单、状态机/模块图各一张；英文关键词过一遍；用计时器练「先结论后论证」。
+**Phase 7 — 术语与取舍备忘**
+- 术语表（含英文对照）、五段式取舍清单、状态机与模块图各一张；陈述顺序统一为「结论 → 约束 → 备选 → 理由 → 代价 → 验证」。
 
 ---
 
-## 八、技术选型倾向与代价（讨论中可直接引用）
-- **Java/Spring Boot**（生态与事务/@Transactional 成熟度易讲清）vs **Kotlin/http4k**（简洁、冷启动快）——选熟悉的一个，理由落在「能在限定时间内把正确性讲透」。
+## 八、技术选型倾向与代价
+- **Java/Spring Boot**（生态成熟，事务与 `@Transactional` 语义清晰、易解释）vs **Kotlin/http4k**（简洁、冷启动快）——选熟悉的一个，理由落在「限定时间内把正确性做扎实」。
 - **H2（Postgres 模式）或 Postgres + Testcontainers**：前者零依赖易 demo，后者更贴近生产；代价是 demo 依赖 Docker。
 - **悲观锁 `FOR UPDATE` + 条件更新 + DB CHECK**：本 case 并发量小，正确性优先，牺牲高并发送吐。
-- **创建期库存检查 = 快速失败（advisory）；APPROVE 锁内检查 = 权威（authoritative）**——务必区分，这是深度信号。
+- **创建期库存检查 = 快速失败（advisory）；APPROVE 锁内检查 = 权威（authoritative）**——两者职责不同，不可互相替代。
 - **价格快照 vs 实时定价**：选快照，代价是目录改价后历史订单价格不一致（可接受且利于审计）。
 
 ---
 
-## 九、易踩坑清单（现场自查）
-浮点算钱 · `paidAt` 在事务外生成导致时钟不一致 · 同秒 paidAt 无 tie-breaker · orderNumber 用 `MAX+1` 并发重复 · DECLINE 回退 PAID 状态 · 未规范化 payload 导致误判冲突 · 幂等 key 全局唯一误伤跨端点 · 日志打印 Authorization/凭据 · seed 重复执行报错 · Docker 现场联网拉依赖 · checked exception 不回滚 · 竞态测试靠 sleep · 把业务冲突返回 500。
+## 九、常见实现陷阱（自查清单）
+浮点算钱 · `paidAt` 在事务外生成导致时钟不一致 · 同秒 paidAt 无 tie-breaker · orderNumber 用 `MAX+1` 并发重复 · DECLINE 回退 PAID 状态 · 未规范化 payload 导致误判冲突 · 幂等 key 全局唯一误伤跨端点 · 日志打印 Authorization/凭据 · seed 重复执行报错 · Docker 运行时联网拉依赖 · checked exception 不回滚 · 竞态测试靠 sleep · 把业务冲突返回 500。
 
 ---
 
-## 十、回答模板（可直接套用）
-> 「**结论**：我选 X。**约束**是 A、B。**可选方案**有 X/Y/Z。**我选 X 因为**……**代价是**……**为控制代价我做了**……**验证方式是**……（对应哪条测试）。」
+## 十、取舍陈述模板（五段式）
+> **结论**：选 X。**约束**：A、B。**备选**：X / Y / Z。**理由**：…… **代价**：…… **控制代价的措施**：…… **验证方式**：……（对应哪条用例）。
 
 示例（扣库时机）：
 > 结论：库存只在 APPROVE 扣。约束：DECLINE 必须非破坏性、APPROVE 原子。选项：(1) 建单预占；(2) 支付时扣。选 (2) 因为预占需要过期释放机制，在 5–8 小时切片里会引入新状态与不一致风险；代价是用户到支付时才知道缺货，且真实异步支付下存在"钱已收但库存不足"的窗口；控制方式是创建期做 advisory 检查提升体验、APPROVE 锁内做 authoritative 检查保证正确、DB CHECK 兜底；验证是竞态测试与 declined 用例。这就是从 mock 迁移到真实回调时必须引入预占或对账的地方。
 
 ---
 
-*准备顺序建议：先把 Phase 0/1 的无代码工件做完并演练启动，再进入实现；讲解准备（第六、十节）与技术实现同步推进，避免「能做但讲不清」。*
+*实施顺序建议：先完成 Phase 0/1 的无代码工件并验证启动，再进入实现；术语与取舍备忘（第六、十节）与技术实现同步推进。*
