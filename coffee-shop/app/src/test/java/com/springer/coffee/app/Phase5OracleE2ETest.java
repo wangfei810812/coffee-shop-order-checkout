@@ -171,6 +171,59 @@ class Phase5OracleE2ETest {
         assertThat(original.get("lines").get(0).get("quantity").asInt()).isEqualTo(2);
     }
 
+    /**
+     * Phase0/05: identity is the canonical JSON, never the request bytes. A retry that differs
+     * only in whitespace and key order must replay — the canonicalizer sorts keys after parsing
+     * the DTO projection, so formatting cannot reach the hash. O03 covers reordering; this
+     * covers the byte-level half of the same claim.
+     */
+    @Test
+    void semanticEquivalenceIgnoresFormatting() throws Exception {
+        String prettyPrinted = """
+                {
+                  "items": [
+                    { "quantity": 1, "itemId": "croissant" },
+                    { "itemId": "cappuccino", "quantity": 2 }
+                  ],
+                  "customerName": "Alex"
+                }
+                """;
+        ResponseEntity<String> first = post("/api/v1/orders", "idem-format-01", CREATE_BODY);
+        ResponseEntity<String> retry = post("/api/v1/orders", "idem-format-01", prettyPrinted);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(retry.getBody()).isEqualTo(first.getBody());
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM idempotency_record WHERE scope='CREATE' AND idem_key='idem-format-01'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * The negative half of the same rule: sorting cart lines by (itemId, quantity) must keep each
+     * quantity attached to its own item. Swapping the two quantities is a different cart, so the
+     * same key must conflict instead of replaying. A canonicalizer that sorted item ids and
+     * quantities as independent lists would pass every positive test and fail only here.
+     */
+    @Test
+    void swappingQuantitiesBetweenItemsIsAConflict() throws Exception {
+        String swapped = "{\"customerName\":\"Alex\",\"items\":["
+                + "{\"itemId\":\"cappuccino\",\"quantity\":1},"
+                + "{\"itemId\":\"croissant\",\"quantity\":2}]}";
+
+        ResponseEntity<String> first = post("/api/v1/orders", "idem-swap-01", CREATE_BODY);
+        ResponseEntity<String> conflict = post("/api/v1/orders", "idem-swap-01", swapped);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(json(conflict).get("code").asText()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        // The original order is untouched: one order, cappuccino still at 2.
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT quantity FROM order_line WHERE item_id='cappuccino'", Integer.class)).isEqualTo(2);
+    }
+
     // phase0/05 step 5: undeclared fields are not part of semantic identity. Binding drops
     // them, so the DTO projection (the hash input) never contains them.
     @Test

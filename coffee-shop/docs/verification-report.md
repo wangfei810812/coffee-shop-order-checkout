@@ -3,7 +3,7 @@
 Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 3.9.9 / Windows 11.
 
 > Each numbered section records the figures observed at that time, so counts differ between
-> sections. The current state is the last section: **87 tests, 0 failures, 0 errors, 1 skipped**.
+> sections. The current state is the last section: **89 tests, 0 failures, 0 errors, 1 skipped**.
 
 ## 1. Command results
 
@@ -418,3 +418,55 @@ failed if one controller had drifted to a 500 or a different code:
 |---|---|
 | `mvn -q clean verify` | EXIT 0 — **87 tests, 0 failures, 0 errors, 1 skipped** |
 | Wire contract | unchanged — same 400/`VALIDATION_ERROR` envelope the single-controller version already produced |
+
+## 21. Semantic-equivalence coverage for idempotent replay (2026-11-28)
+
+Review question: "same Idempotency-Key, semantically equal payload, different request order — is
+that actually covered?" It was, at two levels, but the matrix was implicit and one dimension was
+unpinned. Making it explicit:
+
+| Dimension of "same payload, different bytes" | Level | Test |
+|---|---|---|
+| top-level key order | unit | `PayloadCanonicalizerTest.keyOrderDoesNotAffectHash` |
+| cart line order | unit | `PayloadCanonicalizerTest.cartLineOrderDoesNotAffectHash` |
+| canonical form is compact and sorted | unit | `PayloadCanonicalizerTest.canonicalJsonIsCompactAndSorted` |
+| key order + line order + line-field order, same key, over HTTP | E2E | `Phase5OracleE2ETest.O03_duplicateCreateSameKey` — two 201s, byte-identical bodies, 1 order, 2 lines, 1 idempotency record |
+| the above plus undeclared fields | E2E | `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` |
+| whitespace / pretty-printing | E2E | `Phase5OracleE2ETest.semanticEquivalenceIgnoresFormatting` (added here) |
+| PAY scope, undeclared field on retry | API | `Phase4ApiTest.paymentReplayIgnoresUndeclaredFields` |
+
+Why a 201 is proof rather than a coincidence: `IdempotencyStore.replayOrThrow` returns the stored
+snapshot only when the recomputed hash equals the stored `payload_hash`, and throws 409 otherwise.
+A 201 with a byte-identical body therefore can only happen if both requests hashed to the same
+value — the response asserts hash equality without reading the column.
+
+Gap found while writing this section: no test covered the *negative* half of the sort key. The
+canonicalizer sorts cart lines by `(itemId, quantity)` as a pair, so an implementation that sorted
+item ids and quantities as two independent lists would hash `cappuccino:2, croissant:1` and
+`cappuccino:1, croissant:2` identically. `swappingQuantitiesBetweenItemsIsAConflict` closes it:
+same key, quantities exchanged between the two items → 409 `IDEMPOTENCY_KEY_REUSED`, one order,
+original line quantities unchanged.
+
+The claim was measured rather than assumed. Inserting that exact bug into the canonicalizer
+(sort the item ids, sort the quantities, zip them back together) produces:
+
+| Suite under the mutation | Result |
+|---|---|
+| `Phase5OracleE2ETest` | 15 tests, **1 failure**: `swappingQuantitiesBetweenItemsIsAConflict` (`expected 409 CONFLICT, was 201 CREATED`). `O03` and `semanticEquivalenceIgnoresFormatting` still pass |
+| `PayloadCanonicalizerTest` | 10 tests, 1 failure: `hashOfContractPayloadsIsStable` — the pinned digest moves because the canonical form changed |
+| Mutation reverted | 89 tests green |
+
+So the two failure modes are complementary: a digest mismatch says *the canonical value moved*,
+which is not the same statement as *two different carts now collide* — and the digest constants
+are exactly the thing a future change might legitimately regenerate. The conflict test states the
+invariant directly, in HTTP terms, and does not depend on any stored constant.
+
+Deliberately absent: key reordering on the PAY endpoint. Its body declares a single field
+(`outcome`), so there is no order to vary; adding a test that reorders one key would assert
+nothing. PAY formatting equivalence is not asserted separately either — both endpoints call the
+same `payloadCanonicalizer.hash(objectMapper.valueToTree(dto))`.
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **89 tests, 0 failures, 0 errors, 1 skipped** |
+| `Phase5OracleE2ETest` | 13 → 15 tests, both additions asserting persisted state through the independent JdbcTemplate path |
