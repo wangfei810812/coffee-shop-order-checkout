@@ -27,4 +27,4 @@
 - DB 断言：请求小票前后表数量不变。
 
 ## 同步点
-`01-contract-matrix.md` E5、`02-data-model-er.md` 表清单 U-11、`06-assumptions-unknowns.md` U-11、`07-oracle.md` O06/O09。
+`01-contract-matrix.md` E5、`02-data-model-er.md` 表清单 U-11、`06-assumptions-unknowns.md` U-11、`07-expected-results.md` O06/O09。

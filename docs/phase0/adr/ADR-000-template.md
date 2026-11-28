@@ -36,7 +36,7 @@
 
 ## 验证方式（Validation）
 
-- 对应哪条 `07-oracle.md` 用例？
+- 对应哪条 `07-expected-results.md` 用例？
 - 独立 DB 断言是什么（闭库重开后核对哪些字段/typeof）？
 - 什么情况下本决策需要被 Superseded？
 

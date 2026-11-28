@@ -35,4 +35,4 @@
 - 反向：临时移除 DB CHECK 后测试仍能通过应用逻辑，但架构审阅记录"失去最后防线"——用于答辩说明为何保留。
 
 ## 同步点
-`02-data-model-er.md` §3.2/§5、`03-state-machine.md` T2/T6、`04-invariants.md` S-1/S-6/S-7、`07-oracle.md` O06/O07。
+`02-data-model-er.md` §3.2/§5、`03-state-machine.md` T2/T6、`04-invariants.md` S-1/S-6/S-7、`07-expected-results.md` O06/O07。

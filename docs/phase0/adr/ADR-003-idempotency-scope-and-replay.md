@@ -36,4 +36,4 @@
 - DB 断言：`idempotency_record` 中 `response_snapshot` 与首次响应逐字节一致。
 
 ## 同步点
-`01-contract-matrix.md` E2/E4、`04-invariants.md` I-1..I-7、`05-idempotency-canonicalization.md`、`07-oracle.md` O03/O04/O06/O10。
+`01-contract-matrix.md` E2/E4、`04-invariants.md` I-1..I-7、`05-idempotency-canonicalization.md`、`07-expected-results.md` O03/O04/O06/O10。

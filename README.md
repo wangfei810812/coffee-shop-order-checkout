@@ -6,8 +6,8 @@ pricing, idempotent order creation and payment, and atomic stock deduction.
 
 Scope is deliberately narrow. Correctness, persistence, API compatibility, tests and reproducible
 startup are prioritised over feature breadth. The design artefacts (contract matrix, ER model,
-state machine, invariants, ADRs, oracle register) were written **before** the code and live in
-[`docs/phase0/`](docs/phase0/INDEX.md).
+state machine, invariants, ADRs, expected-result register) were written **before** the code and
+live in [`docs/phase0/`](docs/phase0/INDEX.md).
 
 ## Repository layout
 
@@ -98,11 +98,11 @@ cd owner-demo    && npm start         # http://localhost:3001
 `mvn clean verify` — **92 tests, 0 failures, 0 errors, 1 skipped** (Testcontainers, needs a Docker
 daemon). The suite spans pure-domain unit tests, service and persistence tests against a real
 database (including the last-item race), MockMvc API tests for every status code in the contract,
-and real-HTTP end-to-end tests that execute the eleven oracles one by one. Both demos ship smoke
-scripts that drive their endpoints through the running service.
+and real-HTTP end-to-end tests that execute the eleven expected results one by one. Both demos ship
+smoke scripts that drive their endpoints through the running service.
 
-The full run record, the oracle register, and the defects each test was written to catch are in
-[`coffee-shop/docs/verification-report.md`](coffee-shop/docs/verification-report.md).
+The full run record, the expected-result register, and the defects each test was written to catch are
+in [`coffee-shop/docs/verification-report.md`](coffee-shop/docs/verification-report.md).
 
 ## Documentation map
 
@@ -110,7 +110,7 @@ The full run record, the oracle register, and the defects each test was written 
 |---|---|
 | [`coffee-shop/README.md`](coffee-shop/README.md) | Module map, contract generation, quick start, configuration |
 | [`design-note.md`](coffee-shop/docs/design-note.md) | Decisions and trade-offs, diagrams, limitations |
-| [`verification-report.md`](coffee-shop/docs/verification-report.md) | Commands, oracle register, test breakdown, audit trail |
+| [`verification-report.md`](coffee-shop/docs/verification-report.md) | Commands, expected-result register, test breakdown, audit trail |
 | [`api-usage.md`](coffee-shop/docs/api-usage.md) | Sample requests and the stable error-code register |
 | [`demo-guide.md`](coffee-shop/docs/demo-guide.md) | Pre-flight, five-minute walkthrough |
 | [`docker-log-troubleshooting.md`](coffee-shop/docs/docker-log-troubleshooting.md) | Request-id based log diagnosis |

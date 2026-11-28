@@ -24,15 +24,15 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Phase 5: executes the 11 oracles from docs/phase0/07-oracle.md against a REAL HTTP server
- * (random port) and verifies the persisted state through a separate JdbcTemplate path.
+ * Phase 5: executes the 11 expected results from docs/phase0/07-expected-results.md against a
+ * REAL HTTP server (random port), verifying persisted state through a separate JdbcTemplate path.
  *
  * <p>This is the "independent regression" layer: HTTP responses alone cannot prove
- * that inventory or version were updated exactly once, so every oracle closes with a DB assertion.
+ * that inventory or version were updated exactly once, so every case closes with a DB assertion.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
-class Phase5OracleE2ETest {
+class Phase5ExpectedResultsE2ETest {
 
     @LocalServerPort int port;
     @Autowired TestRestTemplate testRestTemplate;
@@ -356,7 +356,7 @@ class Phase5OracleE2ETest {
                 "SELECT COUNT(*) FROM orders WHERE status='PAID'", Integer.class)).isEqualTo(2);
     }
 
-    // O09 - unpaid receipt (covered in O05 but asserted standalone for the oracle register)
+    // O09 - unpaid receipt (covered in O05 but asserted standalone in the expected-result register)
     @Test
     void O09_unpaidReceipt() throws Exception {
         String id = createOrder("unpaid-receipt-order");

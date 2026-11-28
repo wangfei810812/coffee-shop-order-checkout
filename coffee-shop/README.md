@@ -214,21 +214,21 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 - [Design note](docs/design-note.md) — decisions, trade-offs, diagrams, limitations
 - [API usage guide](docs/api-usage.md) — sample requests and the error-code register
 - [Demo guide](docs/demo-guide.md) — pre-flight, 5-minute script, deep-dive map
-- [Verification report](docs/verification-report.md) — commands, oracle register, test breakdown
+- [Verification report](docs/verification-report.md) — commands, expected-result register, test breakdown
 - [Discussion notes](../docs/phase0/discussion-notes.md) — term cards and worked answer outlines
 - [ADRs](../docs/phase0/adr/) — phase-0 decision records
-- [Contract and oracle](../docs/phase0/INDEX.md) — the specification that preceded code
+- [Contract and expected results](../docs/phase0/INDEX.md) — the specification that preceded code
 
 ## Verification status
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 — contract & oracle | DONE | `docs/phase0/` (17 design docs) |
+| 0 — contract & expected results | DONE | `docs/phase0/` (17 design docs) |
 | 1 — reproducible skeleton | DONE | 8 smoke tests; fail-fast config; Flyway seed |
 | 2 — domain layer | DONE | 27 pure unit tests |
 | 3 — persistence & tx | DONE | 8 service/DB tests incl. last-item race |
 | 4 — API layer | DONE | 12 MockMvc tests; 6 endpoints |
-| 5 — end-to-end oracle | DONE | 12 real-HTTP oracle tests + live smoke |
+| 5 — end-to-end expected results | DONE | 12 real-HTTP tests + live smoke |
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
 | 7 — discussion notes | DONE | term cards and worked answer outlines in `docs/phase0/` |
 

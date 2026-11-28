@@ -1,24 +1,24 @@
-# Phase 0 · 契约与预言（已完成）
+# Phase 0 · 契约与期望结果（已完成）
 
-> 目标：在写任何代码之前，把业务规则、接口、数据模型、状态、幂等、不变量、UNKNOWN 和验收预言全部锁死。
+> 目标：在写任何代码之前，把业务规则、接口、数据模型、状态、幂等、不变量、UNKNOWN 和期望结果全部锁死。
 > 产物是一组**语言无关**规格工件，可在 Java/Spring Boot 或 Kotlin/http4k 任一实现路径下复用。
-> 状态：**DONE**。本阶段未编写实现代码，符合"先锁契约与预言"的要求。
+> 状态：**DONE**。本阶段未编写实现代码，符合"先锁契约与期望结果"的要求。
 
 ---
 
 ## 1. 文件清单与建议阅读顺序
 
-| 顺序 | 文件 | 内容 | 讨论要点 |
+| 顺序 | 文件 | 内容 | 关注点 |
 |---|---|---|---|
 | 0 | `00-task-analysis.md` | 任务解读、边界分析与实现规划 | 全局背景 |
-| 1 | `01-contract-matrix.md` | 六端点 × 状态码 × 错误码、10 个稳定错误码、契约偏离登记 | "API 兼容性/错误映射"题 |
-| 2 | `02-data-model-er.md` | Mermaid ER、5 业务表 + 2 系统表、字段/约束/索引 | "数据建模/持久化"题 |
-| 3 | `03-state-machine.md` | 状态图、7 条转移、禁止转移、UNKNOWN_CLIENT_RECEIPT | "支付状态机"题（必问） |
-| 4 | `04-invariants.md` | 36 条不变量 + 强制点 + 用例覆盖矩阵 | "业务边界/正确性"题 |
-| 5 | `05-idempotency-canonicalization.md` | 语义级规范化、双 scope、响应重放、生命周期 | "幂等"题（必问） |
-| 6 | `06-assumptions-unknowns.md` | 14 个 UNKNOWN、12 条已锁事实、7 项工程决策 | "取舍讨论深度"的直接支撑 |
-| 7 | `adr/` | ADR-000 模板 + ADR-001..008 关键决策 | "设计取舍/tradeoff"题 |
-| 8 | `07-oracle.md` | 11 条精确预言 + 必测映射 + NOT_RUN 清单 | "测试有效性"题 |
+| 1 | `01-contract-matrix.md` | 六端点 × 状态码 × 错误码、10 个稳定错误码、契约偏离登记 | API 兼容性与错误映射 |
+| 2 | `02-data-model-er.md` | Mermaid ER、5 业务表 + 2 系统表、字段/约束/索引 | 数据建模与持久化 |
+| 3 | `03-state-machine.md` | 状态图、7 条转移、禁止转移、UNKNOWN_CLIENT_RECEIPT | 支付状态机（核心） |
+| 4 | `04-invariants.md` | 36 条不变量 + 强制点 + 用例覆盖矩阵 | 业务边界与正确性 |
+| 5 | `05-idempotency-canonicalization.md` | 语义级规范化、双 scope、响应重放、生命周期 | 幂等（核心） |
+| 6 | `06-assumptions-unknowns.md` | 14 个 UNKNOWN、12 条已锁事实、7 项工程决策 | 取舍深度与 UNKNOWN 管理 |
+| 7 | `adr/` | ADR-000 模板 + ADR-001..008 关键决策 | 设计取舍（tradeoff） |
+| 8 | `07-expected-results.md` | 11 条精确期望结果 + 必测映射 + NOT_RUN 清单 | 测试有效性 |
 
 ---
 
@@ -44,7 +44,7 @@
 7. **金额全整数 minor units**，`2×450 + 1×350 − min(2,1)×100 = 1150`。
 8. **Owner** 用 Basic demo + 哈希口令 + 常量时间比较 + 日志脱敏；队列 `paidAt ASC, orderNumber ASC`。
 9. **错误码 10 个**稳定注册；业务失败绝不 500；4xx 必须零副作用。
-10. **11 条预言**覆盖 assignment 八条必测 + 未付小票 + 支付 key 冲突 + 建单期缺货；异步 provider 等标 `NOT_RUN`/`UNKNOWN`。
+10. **11 条期望结果**覆盖 assignment 八条必测 + 未付小票 + 支付 key 冲突 + 建单期缺货；异步 provider 等标 `NOT_RUN`/`UNKNOWN`。
 
 ---
 
@@ -52,7 +52,7 @@
 
 | 交付要求 | Phase 0 的对应工件 |
 |---|---|
-| 一条命令能启动，缺配置时给出明确错误 | ADR-007 明确启动期 fail-fast 校验 + demo 凭据环境变量；07-oracle O08 含认证用例；Phase 1 产出 smoke 脚本 |
+| 一条命令能启动，缺配置时给出明确错误 | ADR-007 明确启动期 fail-fast 校验 + demo 凭据环境变量；07-expected-results O08 含认证用例；Phase 1 产出 smoke 脚本 |
 | 请求级 correlation id 贯穿日志 | 05 §5 定义 `request_id` 与 `idem_key` 职责区分；02 在幂等记录落 `request_id`；ADR-007 日志贯穿 |
 | 概念精确、职责边界清楚、取舍有据 | 04 不变量逐条写强制点；ADR-001..007 每篇含备选方案与代价；06 显式区分事实/决策/UNKNOWN |
 | 结构化表达 | 01/03/04 提供结构化表格与状态图；ADR 模板强制"背景→选项→选择→代价→验证"五段式，可直接作为口头回答骨架 |
@@ -68,7 +68,7 @@
 - [x] 不变量清单（36 条）与幂等/canonicalization 规则锁定。
 - [x] 14 个 UNKNOWN 显性化，未被悄悄补成业务事实。
 - [x] ADR-000 模板 + 8 条关键决策记录完成。
-- [x] 11 条独立预言含 HTTP 期望、DB 断言、反向断言与 NOT_RUN 清单。
+- [x] 11 条独立期望结果含 HTTP 期望、DB 断言、反向断言与 NOT_RUN 清单。
 - [x] 未编写任何实现代码。
 
 ---
@@ -83,4 +83,4 @@ Phase 1 将做"可复现骨架"：选技术栈与数据库 → 模块化工程�
 
 > 在拍板前不会开始写代码。若用户希望我先给这两项的建议与代价对比，可在 Phase 1 前补一份选型说明（不写代码）。
 
-**变更规则**：任何来自评审的新答案须回写 `06-assumptions-unknowns.md`，把 `[U]` 升级为 `[F]`，并同步 `01`/`02`/`03`/`04`/`05`/ADR/Oracle/后续 OpenAPI、源码、测试、README、变更记录与 manifest；**旧版本不覆盖**。
+**变更规则**：任何来自评审的新答案须回写 `06-assumptions-unknowns.md`，把 `[U]` 升级为 `[F]`，并同步 `01`/`02`/`03`/`04`/`05`/ADR/期望结果/后续 OpenAPI、源码、测试、README、变更记录与 manifest；**旧版本不覆盖**。

@@ -28,4 +28,4 @@
 - 独立 DB 断言：`menu_item.available_stock` 在建单后不变；APPROVE 后恰好减少 `quantity`。
 
 ## 同步点
-`01-contract-matrix.md` E2/E4、`04-invariants.md` S-2/S-3、`03-state-machine.md` T1/T2/T6、`07-oracle.md` O05/O06/O07。
+`01-contract-matrix.md` E2/E4、`04-invariants.md` S-2/S-3、`03-state-machine.md` T1/T2/T6、`07-expected-results.md` O05/O06/O07。

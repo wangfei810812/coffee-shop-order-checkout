@@ -30,7 +30,7 @@
 - 明确不做：真实网关、webhook 接收、退款、对账任务。
 
 ## 验证方式
-- 本切片无对应运行测试；在 `07-oracle.md` 标 `NOT_RUN`。
+- 本切片无对应运行测试；在 `07-expected-results.md` 标 `NOT_RUN`。
 - 验证方式是**设计评审**：能画出迁移后状态图并说出幂等键从 `Idempotency-Key` 扩展到 `provider_event_id`。
 
 ## 同步点

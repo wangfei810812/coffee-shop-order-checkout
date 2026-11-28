@@ -38,4 +38,4 @@
 - 设计说明中给出模块图，讨论时作为讲述锚点。
 
 ## 同步点
-`02-data-model-er.md` 表清单、`04-invariants.md` A-6、`07-oracle.md` O08。
+`02-data-model-er.md` 表清单、`04-invariants.md` A-6、`07-expected-results.md` O08。

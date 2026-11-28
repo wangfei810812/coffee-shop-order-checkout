@@ -17,7 +17,7 @@
 | P-6 | `total = subtotal − discount` 且 `>= 0` | 规范规则 1/2 | 定价纯函数 + DB CHECK | O01 |
 | P-7 | 价格快照：创建后目录改价不影响订单任何金额或名称 | 规范规则 2 | order_line 快照字段；GET/小票只读快照 | 改价后 GET 旧单断言不变 |
 
-**定价预言锚点**：2×Cappuccino(450) + 1×Croissant(350) → subtotal **1250**；`min(2,1)=1` 对 × (450+350−700=100) → discount **100**；total **1150**。
+**定价期望结果锚点**：2×Cappuccino(450) + 1×Croissant(350) → subtotal **1250**；`min(2,1)=1` 对 × (450+350−700=100) → discount **100**；total **1150**。
 
 ---
 

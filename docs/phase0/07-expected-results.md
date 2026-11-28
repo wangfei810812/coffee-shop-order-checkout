@@ -1,8 +1,9 @@
-# 07 · 独立预言（Oracle）
+# 07 · 独立期望结果（Expected results）
 
 > Phase 0 工件 · 每个用例 = 精确输入 + HTTP 期望 + **独立闭库重开后的 DB 断言**
-> 预言先于实现；后续测试必须对齐这些值，不允许为了让测试变绿而改预期。
+> 期望结果先于实现写下；后续测试必须对齐这些值，不允许为了让测试变绿而改预期。
 >
+> **编号约定**：`O01`–`O11` 为期望结果编号，`O` 取 Outcome（期望结果），与数据库产品无关。
 > **执行约定**：种子为 Cappuccino 450/10、Croissant 350/8、Cookie 250/12；bundle 700；币种 USD。
 > 所有断言用整数 minor units 与 UTC 时间；`typeof` 检查金额字段为整数而非浮点。
 > `request_id` 为每次请求的 correlation id；`Idempotency-Key` 长度 8..128。
@@ -35,7 +36,7 @@ Idempotency-Key: pricing-case-01
 - `menu_item.available_stock` **不变**（建单不扣库）
 - `idempotency_record` 有 `(CREATE, 'pricing-case-01')`，`response_snapshot` 与响应体一致
 
-**改价后读旧单预言**：将 `cappuccino.price_minor` 改为 999 后再 `GET /orders/{id}` 与 `/receipt`（支付后），金额与名称仍为 450/900/1250/100/1150 —— 证明 P-7。
+**改价后读旧单期望结果**：将 `cappuccino.price_minor` 改为 999 后再 `GET /orders/{id}` 与 `/receipt`（支付后），金额与名称仍为 450/900/1250/100/1150 —— 证明 P-7。
 
 ---
 
@@ -153,7 +154,7 @@ Idempotency-Key: decline-case-01
 **请求 C**：正确凭据（demo env）→ `200`，`orders[]`。
 **请求 D**：`?status=PAID` → `200`；`?status=PENDING_PAYMENT` → `400 VALIDATION_ERROR`（U-13）。
 
-**排序预言**：构造三笔已付订单，`paidAt` 分别为 t1、t2、t2（其中两笔同秒）。期望顺序 = `paidAt ASC, orderNumber ASC`，即 t1 在前，t2 两笔按 `C-100x` 编号升序稳定排列。
+**排序期望结果**：构造三笔已付订单，`paidAt` 分别为 t1、t2、t2（其中两笔同秒）。期望顺序 = `paidAt ASC, orderNumber ASC`，即 t1 在前，t2 两笔按 `C-100x` 编号升序稳定排列。
 
 **DB 断言**
 - 队列中每笔 `status='PAID'` 且 `paid_at IS NOT NULL`（**无 PENDING 泄漏**）。
@@ -188,7 +189,7 @@ Idempotency-Key: decline-case-01
 
 ## 覆盖对照（assignment §4 八条必测）
 
-| 必测项 | Oracle 用例 |
+| 必测项 | 期望结果用例 |
 |---|---|
 | Pricing example | O01 |
 | Invalid quantity / item | O02 |

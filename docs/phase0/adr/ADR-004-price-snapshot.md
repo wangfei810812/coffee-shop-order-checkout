@@ -27,8 +27,8 @@
 
 ## 验证方式
 - O01：2C+1Cr → 1250/100/1150。
-- 独立预言：建单后修改 `menu_item.price_minor`，再 GET 旧订单与 receipt，断言所有金额与 `name_snapshot` 不变。
+- 独立期望结果：建单后修改 `menu_item.price_minor`，再 GET 旧订单与 receipt，断言所有金额与 `name_snapshot` 不变。
 - DB 断言：`order_line.unit_price_minor` 类型与值正确；`subtotal - discount = total`。
 
 ## 同步点
-`02-data-model-er.md` §3.1、`04-invariants.md` P-1..P-7、`07-oracle.md` O01 + 改价后读旧单。
+`02-data-model-er.md` §3.1、`04-invariants.md` P-1..P-7、`07-expected-results.md` O01 + 改价后读旧单。

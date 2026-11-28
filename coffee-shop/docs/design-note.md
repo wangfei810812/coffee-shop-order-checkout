@@ -165,7 +165,7 @@ stateDiagram-v2
 ```
 
 **PAID is absorbing.** A late DECLINE returns `APPROVED` and does not regress the order.
-This is verified by `PaymentStateMachineTest` and by HTTP oracle O06.
+This is verified by `PaymentStateMachineTest` and by expected result O06.
 
 **Where stock is deducted:** only inside the APPROVE transaction. Creation performs an
 *advisory* check for fast failure but writes no inventory. This keeps DECLINE non-destructive
@@ -230,7 +230,7 @@ the client retry window.
 ## 6. Price snapshot (ADR-004)
 
 `order_line` stores `name_snapshot` and `unit_price_minor`; the order stores currency and the
-three totals. Reads never join live catalogue prices. Oracle O01 changes the catalogue price
+three totals. Reads never join live catalogue prices. Expected result O01 changes the catalogue price
 after creation and confirms the old order still returns 1150. This is a feature (auditability),
 not a bug — documented as such in the API guide.
 
@@ -309,7 +309,7 @@ genuine fault reaches 500 `INTERNAL_ERROR` with a stack trace — otherwise a cl
 | Contract DTO | generated DTO wire compatibility, replay bytes | `ContractDtoCompatibilityTest` |
 | Service + DB | transaction, rollback, version, stock | `Phase3PersistenceTest` |
 | HTTP (MockMvc) | status codes, error shapes, auth | `Phase4ApiTest` |
-| Real HTTP + DB | end-to-end oracles O01–O11 | `Phase5OracleE2ETest` |
+| Real HTTP + DB | end-to-end expected results O01–O11 | `Phase5ExpectedResultsE2ETest` |
 | Real PostgreSQL | production dialect path | `PostgresIntegrationTest` (skipped without Docker) |
 
 Race tests use `CountDownLatch`, never `Thread.sleep`, so they are deterministic.

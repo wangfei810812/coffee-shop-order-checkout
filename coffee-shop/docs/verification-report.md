@@ -34,28 +34,28 @@ Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 
 SMOKE OK
 ```
 
-## 3. Oracle register (docs/phase0/07-oracle.md)
+## 3. Expected-result register (docs/phase0/07-expected-results.md)
 
-| Oracle | Covered by | Result |
+| Expected result | Covered by | Outcome |
 |---|---|---|
-| O01 pricing example + price snapshot | `Phase5OracleE2ETest.O01_pricingExample` | PASS (including catalogue price change => old order unchanged) |
-| O02 invalid quantity / item | `Phase5OracleE2ETest.O02_invalidQuantityAndItem` | PASS (400/422, zero orders, zero success records) |
-| O03 duplicate create / same key | `Phase5OracleE2ETest.O03_duplicateCreateSameKey` | PASS (byte-identical replay, one order, two lines) |
-| O04 same key / different payload | `Phase5OracleE2ETest.O04_duplicateKeyDifferentPayload` | PASS (409, original line quantity 2 intact) |
-| O05 declined payment | `Phase5OracleE2ETest.O05_declinedPayment` | PASS (PENDING, version 0, stock 10, receipt 409) |
-| O06 success + retries | `Phase5OracleE2ETest.O06_successfulPaymentAndRetry` | PASS (PAID, version 1, stock 8/7, paidAt identical, late DECLINE no-op) |
-| O07 last-item race | `Phase5OracleE2ETest.O07_lastItemRace` | PASS (200 + 409, cookie stock 0, exactly one PAID) |
-| O08 owner queue / access | `Phase5OracleE2ETest.O08_ownerQueueAndAccess` | PASS (401, 400 for bad status, deterministic order) |
-| O09 unpaid receipt | `Phase5OracleE2ETest.O09_unpaidReceipt` | PASS (409 ORDER_NOT_PAID) |
-| O10 payment key conflict | `Phase5OracleE2ETest.O10_paymentKeyConflict` | PASS (409, PAID, version 1) |
-| O11 create-time stock shortage | `Phase5OracleE2ETest.O11_createTimeStockShortage` | PASS (409, no order, stock unchanged) |
-| Contract error shape | `Phase5OracleE2ETest.contract_shapeOfEveryErrorFollowsApiErrorSchema` | PASS (code/message textual) |
+| O01 pricing example + price snapshot | `Phase5ExpectedResultsE2ETest.O01_pricingExample` | PASS (including catalogue price change => old order unchanged) |
+| O02 invalid quantity / item | `Phase5ExpectedResultsE2ETest.O02_invalidQuantityAndItem` | PASS (400/422, zero orders, zero success records) |
+| O03 duplicate create / same key | `Phase5ExpectedResultsE2ETest.O03_duplicateCreateSameKey` | PASS (byte-identical replay, one order, two lines) |
+| O04 same key / different payload | `Phase5ExpectedResultsE2ETest.O04_duplicateKeyDifferentPayload` | PASS (409, original line quantity 2 intact) |
+| O05 declined payment | `Phase5ExpectedResultsE2ETest.O05_declinedPayment` | PASS (PENDING, version 0, stock 10, receipt 409) |
+| O06 success + retries | `Phase5ExpectedResultsE2ETest.O06_successfulPaymentAndRetry` | PASS (PAID, version 1, stock 8/7, paidAt identical, late DECLINE no-op) |
+| O07 last-item race | `Phase5ExpectedResultsE2ETest.O07_lastItemRace` | PASS (200 + 409, cookie stock 0, exactly one PAID) |
+| O08 owner queue / access | `Phase5ExpectedResultsE2ETest.O08_ownerQueueAndAccess` | PASS (401, 400 for bad status, deterministic order) |
+| O09 unpaid receipt | `Phase5ExpectedResultsE2ETest.O09_unpaidReceipt` | PASS (409 ORDER_NOT_PAID) |
+| O10 payment key conflict | `Phase5ExpectedResultsE2ETest.O10_paymentKeyConflict` | PASS (409, PAID, version 1) |
+| O11 create-time stock shortage | `Phase5ExpectedResultsE2ETest.O11_createTimeStockShortage` | PASS (409, no order, stock unchanged) |
+| Contract error shape | `Phase5ExpectedResultsE2ETest.contract_shapeOfEveryErrorFollowsApiErrorSchema` | PASS (code/message textual) |
 
 ## 4. Test suite breakdown (71 total, 1 skipped)
 
 | Class | Tests | Note |
 |---|---|---|
-| `Phase5OracleE2ETest` | 12 | real HTTP on random port + independent DB assertions |
+| `Phase5ExpectedResultsE2ETest` | 12 | real HTTP on random port + independent DB assertions |
 | `LoggingIntegrationTest` | 3 | MDC propagation, `http_request`, `order_created`, scope restoration |
 | `Phase4ApiTest` | 12 | MockMvc, all six endpoints |
 | `PricingEngineTest` | 11 | pure pricing rules |
@@ -76,7 +76,7 @@ SMOKE OK
 
 - Real PostgreSQL **via Testcontainers**: still self-skipped locally because Testcontainers' own Docker detection does not see the Desktop engine, even though the CLI and Compose work. The test compiles; run `mvn verify` on a machine where Testcontainers detects Docker to execute it. A real PostgreSQL 15.20 engine was nevertheless verified directly (§7).
 - Full OpenAPI schema validation (e.g. strict `additionalProperties: false` checks): only the `ApiError` shape is asserted; the rest is covered by field-level JSONPath assertions against the contract's required fields.
-- Isolation-level tuning under sustained load, multi-instance clock skew, real async payment provider callbacks: out of scope, see `docs/phase0/07-oracle.md`.
+- Isolation-level tuning under sustained load, multi-instance clock skew, real async payment provider callbacks: out of scope, see `docs/phase0/07-expected-results.md`.
 
 ## 7. Real PostgreSQL verification (2026-11-27)
 
@@ -232,7 +232,7 @@ normalization, key sorting, cart-line sorting and hashing. `CREATE` keeps `custo
 | Check | Result |
 |---|---|
 | `PayloadCanonicalizerTest` | 14 tests, including undeclared top-level and nested fields ignored, different extra values → same hash, an extra decimal field not validated, the PAY whitelist, `null` vs missing still distinct, and an NFC-normalized key still matching the whitelist |
-| `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` | same key, first body with `clientTrace`/`note`, then a retry with different extra values and reordered known fields → two 201s, byte-identical bodies, one order, one `CREATE` idempotency record |
+| `Phase5ExpectedResultsE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` | same key, first body with `clientTrace`/`note`, then a retry with different extra values and reordered known fields → two 201s, byte-identical bodies, one order, one `CREATE` idempotency record |
 | Warning log | `canonicalization_unknown_field_ignored path=clientTrace` and `path=items.note` observed with the request id in MDC |
 | `mvn -q clean verify` | EXIT 0 — **84 tests, 0 failures, 0 errors, 1 skipped** |
 | Wire contract | unchanged — strict fixture field set and byte-identical replay still guarded by `ContractDtoCompatibilityTest` |
@@ -296,7 +296,7 @@ existing idempotency records and client retries stay valid.
 | Removed | `CanonicalizationSchema`, the schema-pruning branch and `canonicalization_unknown_field_ignored` warning, `RawBodyCachingAdvice`, the `@RequestAttribute byte[] raw` parameter, `PayloadCanonicalizer.hash(byte[]…)` overloads |
 | Added | `JacksonStrictnessConfig`: `CoercionAction.Fail` for float/string/boolean → integer. Without it, `2.5` is truncated to `2` before validation and would be accepted silently |
 | Hash stability | `PayloadCanonicalizerTest.hashOfContractPayloadsIsStable` pins the three contract payload digests to the pre-refactor values |
-| Undeclared fields | `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity`: different extra fields and reordered keys/lines → two 201s, byte-identical bodies, one order, one `CREATE` record |
+| Undeclared fields | `Phase5ExpectedResultsE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity`: different extra fields and reordered keys/lines → two 201s, byte-identical bodies, one order, one `CREATE` record |
 | Non-integer quantity | `Phase4ApiTest.nonIntegerQuantityIsRejectedAtBinding`: `2.5`, `1.0`, `"2"`, `true` → 400 `VALIDATION_ERROR`, zero orders |
 | PAY endpoint | `PaymentController#pay` now takes `@Valid @RequestBody ApiMockPaymentRequest`; `PaymentService.pay(dto, …)` hashes `{"outcome":"…"}` |
 | Wire contract | unchanged — `ContractDtoCompatibilityTest` still guards the field set, `Instant` format and byte-identical replay |
@@ -337,7 +337,7 @@ is what makes the §17 claim ("hash unchanged by the refactor") a measurement, n
 | `mvn -q clean verify` | EXIT 0 — **86 tests, 0 failures, 0 errors, 1 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
 | `customer-demo/scripts/smoke.mjs` | 27/27 checks, 2 rounds (create → modify → pay → receipt) against the rebuilt jar on port 18080 |
 | `owner-demo/scripts/smoke.mjs` | 42/42 checks, 9 simulated endpoints plus both real upstream proxies |
-| Per class | `Phase4ApiTest` 21, `Phase5OracleE2ETest` 13, `PricingEngineTest` 11, `PayloadCanonicalizerTest` 10, `Phase1StartupSmokeTest` 8, `Phase3PersistenceTest` 8, `MinorUnitsTest` 4, `PaymentStateMachineTest` 4, `ContractDtoCompatibilityTest` 3, `LoggingIntegrationTest` 3, `PostgresIntegrationTest` 1 skipped |
+| Per class | `Phase4ApiTest` 21, `Phase5ExpectedResultsE2ETest` 13, `PricingEngineTest` 11, `PayloadCanonicalizerTest` 10, `Phase1StartupSmokeTest` 8, `Phase3PersistenceTest` 8, `MinorUnitsTest` 4, `PaymentStateMachineTest` 4, `ContractDtoCompatibilityTest` 3, `LoggingIntegrationTest` 3, `PostgresIntegrationTest` 1 skipped |
 | Wire contract | unchanged — no response shape, status code for business failures, or hash value moved |
 | Deliberate non-fix | `CreateOrderService.create(dto, …)` / `PaymentService.pay(dto, …)` trust their caller: validation happens at the web edge. A direct Java caller that passes an unvalidated DTO can still NPE on `getItems()`; unreachable over HTTP and documented as a precondition on the overload |
 
@@ -430,9 +430,9 @@ unpinned. Making it explicit:
 | top-level key order | unit | `PayloadCanonicalizerTest.keyOrderDoesNotAffectHash` |
 | cart line order | unit | `PayloadCanonicalizerTest.cartLineOrderDoesNotAffectHash` |
 | canonical form is compact and sorted | unit | `PayloadCanonicalizerTest.canonicalJsonIsCompactAndSorted` |
-| key order + line order + line-field order, same key, over HTTP | E2E | `Phase5OracleE2ETest.O03_duplicateCreateSameKey` — two 201s, byte-identical bodies, 1 order, 2 lines, 1 idempotency record |
-| the above plus undeclared fields | E2E | `Phase5OracleE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` |
-| whitespace / pretty-printing | E2E | `Phase5OracleE2ETest.semanticEquivalenceIgnoresFormatting` (added here) |
+| key order + line order + line-field order, same key, over HTTP | E2E | `Phase5ExpectedResultsE2ETest.O03_duplicateCreateSameKey` — two 201s, byte-identical bodies, 1 order, 2 lines, 1 idempotency record |
+| the above plus undeclared fields | E2E | `Phase5ExpectedResultsE2ETest.undeclaredFieldsDoNotChangeIdempotencyIdentity` |
+| whitespace / pretty-printing | E2E | `Phase5ExpectedResultsE2ETest.semanticEquivalenceIgnoresFormatting` (added here) |
 | PAY scope, undeclared field on retry | API | `Phase4ApiTest.paymentReplayIgnoresUndeclaredFields` |
 
 Why a 201 is proof rather than a coincidence: `IdempotencyStore.replayOrThrow` returns the stored
@@ -452,7 +452,7 @@ The claim was measured rather than assumed. Inserting that exact bug into the ca
 
 | Suite under the mutation | Result |
 |---|---|
-| `Phase5OracleE2ETest` | 15 tests, **1 failure**: `swappingQuantitiesBetweenItemsIsAConflict` (`expected 409 CONFLICT, was 201 CREATED`). `O03` and `semanticEquivalenceIgnoresFormatting` still pass |
+| `Phase5ExpectedResultsE2ETest` | 15 tests, **1 failure**: `swappingQuantitiesBetweenItemsIsAConflict` (`expected 409 CONFLICT, was 201 CREATED`). `O03` and `semanticEquivalenceIgnoresFormatting` still pass |
 | `PayloadCanonicalizerTest` | 10 tests, 1 failure: `hashOfContractPayloadsIsStable` — the pinned digest moves because the canonical form changed |
 | Mutation reverted | 89 tests green |
 
@@ -469,7 +469,7 @@ same `payloadCanonicalizer.hash(objectMapper.valueToTree(dto))`.
 | Check | Result |
 |---|---|
 | `mvn -q clean verify` | EXIT 0 — **89 tests, 0 failures, 0 errors, 1 skipped** |
-| `Phase5OracleE2ETest` | 13 → 15 tests, both additions asserting persisted state through the independent JdbcTemplate path |
+| `Phase5ExpectedResultsE2ETest` | 13 → 15 tests, both additions asserting persisted state through the independent JdbcTemplate path |
 
 ## 22. Removing the `OrderIds` helper instead of naming it (2026-11-28)
 
