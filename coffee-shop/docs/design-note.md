@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>68 tests + live smoke]
+    A --> V[Verification<br/>123 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -24,7 +24,8 @@ Each phase was committed separately with its own verification evidence
 
 ```mermaid
 graph TD
-    APP[app<br/>HTTP + wiring + Flyway] --> CAT[catalog<br/>items/offers/inventory]
+    APP[app<br/>HTTP + wiring + Flyway] --> API[api<br/>generated DTOs]
+    APP --> CAT[catalog<br/>items/offers/inventory]
     APP --> ORD[orders<br/>aggregate/pricing/idempotency]
     APP --> PAY[payment<br/>state machine/mock gateway]
     APP --> OWN[owner<br/>auth/paid queue]
@@ -44,6 +45,59 @@ eventual consistency — disproportionate for a single shop and a time-boxed ass
 **Cost:** deployment coupling and the need for discipline to prevent cross-module table writes.
 **Enforcement:** Maven module dependencies are strictly downward; only `app` depends on web
 frameworks; domain modules contain no Spring/JDBC imports in main code except repository classes.
+
+### 2.1 Contract-generated DTOs (`api` module)
+
+**Context.** `contract/openapi.yaml` defines the wire format, but the first implementation
+hand-built `JsonNode`/`ObjectNode` responses across five controllers. Contract constraints
+(`quantity: 1..20`, required fields, response codes) were duplicated as literals in service
+code: two independent sources of truth with no compile-time drift signal. This is the wire
+equivalent of the startup-config problem addressed in section 7.
+
+**Options.** (A) add a contract-consistency test and keep hand-written responses;
+(B) run the full Spring generator, including controller interfaces and `@RequestBody DTO`
+signatures; (C) generate models only and map them explicitly in the web layer.
+
+**Choice.** (C). A dedicated `api` Maven module runs `openapi-generator-maven-plugin` at
+`generate-sources` and emits models into `api/target/generated-sources` (gitignored) — no API
+interfaces, no supporting files. Only `app` depends on `api`, so domain modules stay
+framework-free. Controllers now return generated DTOs; `ApiDtoMapper` is the single place
+where domain objects and stored response snapshots become wire models.
+
+Two details make this safe for the already-shipped demo clients:
+
+- The contract now declares `OrderLine.nameSnapshot` and `Order.version` as deprecated
+  compatibility fields. The implementation had always emitted them and both demo clients
+  read them — the contract was the inaccurate artefact, not the code. `ApiDtoMapper` fills
+  `name` and `nameSnapshot` with the same value.
+- `format: date-time` maps to `java.time.Instant`, not `OffsetDateTime`, so serialisation
+  stays byte-identical to the old `Instant.toString()` output.
+
+```mermaid
+flowchart LR
+    B[raw JSON bytes] --> J[JsonNode]
+    J --> H[canonicalizer.hash<br/>semantic SHA-256]
+    J --> D[generated DTO<br/>typed binding]
+    H --> I[(idempotency_record)]
+    D --> M[ApiDtoMapper] --> R[wire JSON]
+```
+
+The hash reads the original `JsonNode`; DTO binding is a **sibling** branch, never the hash
+source. Re-serialising a DTO would coerce `1.0` to `1`, collapse explicit `null` into a
+missing field and drop unknown properties — three semantics the canonicalizer deliberately
+preserves (section 5).
+
+**Cost.** One extra module, one build plugin, generated code that must not be hand-edited,
+and an explicit field-mapping layer to maintain. Codegen earns its keep only when the contract
+changes often; at six endpoints a consistency test alone would have been cheaper. Option (B)
+was rejected because generated controller signatures would force `@RequestBody DTO`, removing
+the raw bytes the semantic hash needs.
+
+**Validation.** `mvn clean verify`: 123 tests, 0 failures, 0 errors, 2 Docker-only skips.
+`ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
+create/pay/receipt/owner responses and byte-identical idempotency replay. Both demo clients
+were re-run unchanged: customer-demo 27/27 checks, owner-demo 42/42 (including the two real
+upstream proxies).
 
 ## 3. Payment state machine (ADR-001, ADR-003)
 
@@ -189,6 +243,7 @@ strings registered in `phase0/01-contract-matrix.md`, implemented as
 |---|---|---|
 | Pure unit | business rules without infrastructure | `PricingEngineTest`, `PaymentStateMachineTest` |
 | Canonicalization | semantic idempotency equality | `PayloadCanonicalizerTest` |
+| Contract DTO | generated DTO wire compatibility, replay bytes | `ContractDtoCompatibilityTest` |
 | Service + DB | transaction, rollback, version, stock | `Phase3PersistenceTest` |
 | HTTP (MockMvc) | status codes, error shapes, auth | `Phase4ApiTest` |
 | Real HTTP + DB | end-to-end oracles O01–O11 | `Phase5OracleE2ETest` |

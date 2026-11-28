@@ -124,3 +124,21 @@ Checks performed:
 - `logback-spring.xml` writes to both console and a rolling file. During Maven tests the file is
   `<module>/logs/coffee-shop.log` because the working directory is the module directory; when
   running the packaged jar it is relative to the launch directory unless `COFFEE_LOG_DIR` is set.
+
+## 9. Contract-generated DTO verification (2026-11-28)
+
+The `api` module now generates 13 model classes from `contract/openapi.yaml` at
+`generate-sources`; all five controllers return those DTOs. Verification:
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **123 tests, 0 failures, 0 errors, 2 skipped** (`PostgresIntegrationTest`, Testcontainers self-skip) |
+| `ContractDtoCompatibilityTest` | PASS — `name`/`nameSnapshot` aliases, `Order.version`, `Instant.toString()` wire format, byte-identical idempotency replay |
+| Live create/pay/receipt/owner JSON on `local` profile | all fields present; `paidAt` serialised as ISO-8601 `Instant`; `paidAt: null` before payment |
+| `customer-demo/scripts/smoke.mjs` | 27/27 checks, zero client file changes |
+| `owner-demo/scripts/smoke.mjs` | 42/42 checks, including the two real upstream proxies, zero client file changes |
+
+The counts in §1 and §4 above are the historical Phase 5 / PostgreSQL-run figures and are left
+unchanged. The compatibility fields (`OrderLine.nameSnapshot`, `Order.version`) were added to
+the contract because the implementation had always emitted them and the demo clients depend
+on them; regenerating DTOs no longer changes the JSON clients see.

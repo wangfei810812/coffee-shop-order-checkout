@@ -49,7 +49,7 @@ byte-identical idempotency replay. Regenerating DTOs never changes the JSON clie
 
 ```bash
 cd coffee-shop
-mvn clean verify                      # compiles + 71 tests (1 Testcontainers test skips without Docker)
+mvn clean verify                      # compiles + 123 tests (2 Testcontainers tests skip without Docker)
 mvn -q -DskipTests install             # installs sibling modules into the local Maven repo
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 # service on http://localhost:8080
@@ -222,5 +222,5 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
 | 7 — interview prep | DONE | English term cards, 8 predicted deep questions, rehearsal checklist |
 
-`mvn clean verify`: **68 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
-requires a Docker daemon). See `docs/verification-report.md` for the full run record.
+`mvn clean verify`: **123 tests, 0 failures, 0 errors, 2 skipped** (the Testcontainers tests
+require a Docker daemon). See `docs/verification-report.md` for the full run record.
