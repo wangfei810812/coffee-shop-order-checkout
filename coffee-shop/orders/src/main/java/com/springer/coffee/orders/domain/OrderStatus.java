@@ -1,6 +1,6 @@
 package com.springer.coffee.orders.domain;
 
-/** Two-state machine from phase0/03-state-machine.md. PAID is absorbing. */
+/** Two-state machine from docs/phase0/03-state-machine.md. PAID is absorbing. */
 public enum OrderStatus {
     PENDING_PAYMENT,
     PAID;

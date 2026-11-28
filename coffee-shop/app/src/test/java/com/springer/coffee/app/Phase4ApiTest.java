@@ -197,7 +197,7 @@ class Phase4ApiTest {
     }
 
     /**
-     * phase0/01-contract-matrix.md line 56 requires a 400 for an out-of-range key length. The
+     * docs/phase0/01-contract-matrix.md line 56 requires a 400 for an out-of-range key length. The
      * controller only checks presence, so the bound itself lives in the service; without this
      * test the 7..127 boundary could drift unnoticed.
      */

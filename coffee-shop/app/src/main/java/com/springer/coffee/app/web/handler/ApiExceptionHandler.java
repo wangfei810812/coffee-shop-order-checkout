@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Central mapping from domain errors to the stable contract in phase0/01-contract-matrix.md.
+ * Central mapping from domain errors to the stable contract in docs/phase0/01-contract-matrix.md.
  * Business failures never become 500; only truly unexpected exceptions do, and those are
  * logged without request bodies or credentials.
  */

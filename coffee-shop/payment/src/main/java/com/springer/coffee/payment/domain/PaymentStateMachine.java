@@ -3,7 +3,7 @@ package com.springer.coffee.payment.domain;
 import com.springer.coffee.orders.domain.OrderStatus;
 
 /**
- * Pure decision logic for the payment state machine (phase0/03, transitions T2-T6).
+ * Pure decision logic for the payment state machine (docs/phase0/03, transitions T2-T6).
  *
  * <p>The crucial property: once PAID, every subsequent attempt — APPROVE or DECLINE,
  * same or different idempotency key — resolves to a no-op replay of APPROVED.

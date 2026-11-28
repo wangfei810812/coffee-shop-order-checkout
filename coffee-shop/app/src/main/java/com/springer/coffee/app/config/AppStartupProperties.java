@@ -9,9 +9,10 @@ import org.springframework.validation.annotation.Validated;
 /**
  * Fail-fast configuration properties.
  *
- * <p>Why this exists: the reference feedback called out "demo failed to start due to missing
- * configuration". Bound properties are validated by Spring at context startup, so a bad or
- * missing value fails the boot with a precise message instead of a first-request NullPointerException.
+ * <p>Why this exists: a demo that fails to start for want of configuration cannot be reviewed,
+ * and a first-request NullPointerException is the worst way to discover it. Bound properties are
+ * validated by Spring at context startup, so a bad or missing value fails the boot with a precise
+ * message instead.
  *
  * <p>Nothing sensitive is logged: only the presence and shape of values are reported.
  */

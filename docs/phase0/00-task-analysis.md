@@ -1,6 +1,6 @@
-# Springer 高级后端面试任务：深度解读、考点预测与准备方案
+# Coffee Shop 高级后端任务：需求解读与实现规划
 
-> 范围说明：本文只做需求解读、考点分析与实现步骤规划，**不含任何代码实现**。
+> 范围说明：本文只做需求解读、边界分析与实现步骤规划，**不含任何代码实现**。
 > 依据文件：`01_Shared_Coffee_Shop_Specification_v1_1.docx`、`04_Backend_Engineer_Senior_Assignment.docx`、`openapi-draft.yaml`、`reference_fixtures.json`（均为原文提取，权威层级：共享规范 > 角色任务书 > OpenAPI > fixtures 示例）。
 
 ---
@@ -11,7 +11,7 @@
 - **形式**：5–8 小时离线作业 + 60 分钟结构化在线讨论（Senior Backend 轨道）。
 - **范围刻意收窄**：只实现「Order and Checkout」垂直切片，不是完整咖啡店产品。原文强调 *Prioritize correctness, persistence, API compatibility, tests and reproducible startup*。
 - **技术栈**：Java/Spring Boot 或 Kotlin/http4k；模块化单体（modular monolith）；API-first（OpenAPI 契约先行）。
-- **评分重心不像「功能数量」，而像「能不能把正确性、边界和可复现性讲清楚」**——这与候选人反馈高度吻合。
+- **重点不在功能数量，而在「能不能把正确性、边界和可复现性讲清楚」**——这正是任务书 "Prioritize correctness, persistence, API compatibility, tests and reproducible startup" 的直接含义。
 
 ### 1.2 必须交付的六条 API
 | 端点 | 核心职责 | 关键约束 |
@@ -33,7 +33,7 @@
 7. 小票仅 PAID；队列排序 `paidAt ASC` + 稳定 tie-breaker。
 8. Owner 端点需认证；密码不明文；不记录凭据。
 
-### 1.4 业务数据锚点（面试现场要能脱口而出）
+### 1.4 业务数据锚点（讨论现场要能脱口而出）
 - 商品：Cappuccino 450/库存10、Croissant 350/库存8、Cookie 250/库存12（USD minor units）。
 - 活动：Cappuccino + Croissant，bundle 700 → 每对省 100。
 - 样例购物车：2×Cappuccino + 1×Croissant → subtotal 1250，discount 100，total 1150。
@@ -62,7 +62,7 @@ PENDING_PAYMENT ──DECLINE──────────> PENDING_PAYMENT
 PAID ──APPROVE(不同 key 重试)──────> PAID（no-op，返回原结果，不扣库）
 PAID ──DECLINE(迟到回调)───────────> PAID（不得回退）
 ```
-关键点：**PAID 是终态**。面试官很可能问「已 PAID 又收到 DECLINE 怎么办」——必须回答「单调状态机，忽略/安全重放，不回退」。
+关键点：**PAID 是终态**。讨论中很可能被问到「已 PAID 又收到 DECLINE 怎么办」——必须回答「单调状态机，忽略/安全重放，不回退」。
 
 ### 2.3 事务边界（本任务的心脏）
 APPROVE 必须在**一个事务内**完成四件事：
@@ -103,7 +103,7 @@ APPROVE 必须在**一个事务内**完成四件事：
 
 ---
 
-## 四、面试官可能深挖的点（预测 + 期望回答方向）
+## 四、评审可能深挖的点（期望回答方向）
 
 ### 4.1 支付状态机
 - 问：状态有几种？谁能触发转移？PAID 收到 DECLINE/迟到 APPROVE 怎么办？
@@ -147,28 +147,28 @@ APPROVE 必须在**一个事务内**完成四件事：
 
 ---
 
-## 五、候选人反馈 → 面试官看中的素养 → 准备动作
+## 五、交付要求 → 评审关注点 → 本仓库的体现
 
-| 反馈原文要点 | 面试官真正在看 | 准备与体现方式 |
+| 交付要求 | 评审关注点 | 体现方式 |
 |---|---|---|
-| 「Demo 时因缺少配置启动失败，交付准备不够充分」 | **可复现交付 / demo-ready 意识**：交的是能跑起来的系统，不是代码碎片 | ① `docker compose up --build` 一条命令 + healthcheck；② 启动期配置校验 fail-fast，缺配置给明确错误而非 NPE；③ seed 幂等；④ 准备 `scripts/smoke.sh` 跑通六端点并断言状态码；⑤ **演示前真机完整演练一遍**（这是反馈直指的失分点）；⑥ 固定依赖版本，避免现场联网拉取 |
-| 「对提交的代码较熟悉，项目中增加了 Tracking ID，体现工程化意识」 | **代码所有权 + 工程化/可观测性直觉**（这是加分项，要保住并放大） | ① 能逐层讲清一次请求的调用链；② 把 Tracking ID 做成端到端 correlation id（filter→MDC→日志→错误响应→幂等记录→demo 日志截图）；③ 现场展示一条带 ID 的日志把 create 和 pay 串起来；④ 精确区分四种 ID，避免被追问时含糊 |
-| 「对部分基础技术概念和职责边界解释较模糊，对业务边界及设计取舍讨论不够深入」 | **概念精确性 + 边界感 + 权衡表达能力**（高级别的核心分水岭） | ① 建「术语卡片」：事务原子性/隔离性、ACID vs CAP、幂等 vs exactly-once、乐观/悲观锁、401 vs 403、409 vs 422、`@Transactional` 传播与回滚规则；② 每层职责一句话：Controller=HTTP 转换与形状校验，Application=事务边界与编排，Domain=规则与状态机，Repository=仅持久化；③ 每个决策用「背景→选项→选择→代价→验证」五段式讲（见第六节清单） |
-| 「沟通能力较弱，回答组织不清，难以有条理说明方案和判断依据」 | **结构化沟通**：能否在 60 分钟内让面试官跟上你的判断链 | ① 结论先行，再展开约束/选项/理由；② 先画状态机与模块图再讲细节，用图承载复杂度；③ 用 PREP（Point-Reason-Example-Point）或 SCQA；④ 不确定先澄清「您问的是 A 还是 B」而不是发散；⑤ 计时出声演练，最好按第四节 10 个问题逐题录音自测；⑥ 若面试用英文，把 8 个核心解释预先英文过一遍 |
+| 一条命令能起来，缺配置时给出明确错误 | 可复现交付 / demo-ready | `docker compose up --build` + healthcheck；启动期配置校验 fail-fast，缺配置给明确错误而非 NPE；seed 幂等；`scripts/smoke.sh` 跑通六端点并断言状态码；固定依赖版本，避免现场联网拉取 |
+| 请求级 correlation id 贯穿全链路 | 可观测性直觉 | `X-Request-Id` → filter → MDC → 日志 → 错误响应 → 幂等记录 → demo 活动面板；精确区分 request id / idempotency key / order id / payment attempt id 四种标识 |
+| 概念精确、职责边界清楚 | 概念精确性 + 边界感 | 「术语卡片」：事务原子性/隔离性、ACID vs CAP、幂等 vs exactly-once、乐观/悲观锁、401 vs 403、409 vs 422、`@Transactional` 传播与回滚；每层职责一句话：Controller=HTTP 转换与形状校验，Application=事务边界与编排，Domain=规则与状态机，Repository=仅持久化；每个决策用「背景→选项→选择→代价→验证」五段式表达 |
+| 结论先行、结构化表达 | 结构化沟通 | 先画状态机与模块图再讲细节，用图承载复杂度；PREP（Point-Reason-Example-Point）或 SCQA；不确定先澄清「您问的是 A 还是 B」而不是发散 |
 
-**归纳：面试官看中的是「交付可靠性 → 代码所有权 → 工程化意识 → 概念精确与边界清晰 → 显式权衡 → 结构化表达」这条链。** 前两项靠流程保障，中间两项靠设计文档与术语准备，最后一项靠演练——它决定前面所有技术深度能否被看见。
+**归纳：评审关注「交付可靠性 → 代码所有权 → 工程化意识 → 概念精确与边界清晰 → 显式权衡 → 结构化表达」这条链。** 前两项靠流程保证，中间两项靠设计文档与术语准备，最后一项靠演练——它决定前面所有技术深度能否被看见。
 
 ---
 
 ## 六、如何在给定任务里「可见地」体现这些素养
 
-建议刻意产出以下工件，每个都直接回应一条反馈：
+建议刻意产出以下工件，每个都对应一项交付要求：
 1. **README 顶部放「一键启动 + Smoke 命令 + 演示脚本」** → 回应启动失败。
 2. **`design-note.md` 用 ADR 表格**记录六个决策：价格快照、扣库时机、锁策略、幂等作用域、单体边界、mock→回调迁移路径。每行含「选择/理由/代价/验证」→ 回应取舍讨论不深入。
 3. **请求链路图 + 状态机图**（哪怕手画进 README）→ 回应表达不清，也给自己一个讲述锚点。
 4. **日志示例片段**展示 correlation id 串起 create/pay → 放大 Tracking ID 加分项。
 5. **错误码表**写进 OpenAPI 与 README → 体现 API-first 与边界清晰。
-6. **测试命名即规格**：如 `approve_with_last_item_concurrently_deducts_exactly_once` → 让面试官一眼看到不变量意识。
+6. **测试命名即规格**：如 `approve_with_last_item_concurrently_deducts_exactly_once` → 让评审一眼看到不变量意识。
 7. ** Limitations 段**主动写清楚：Basic 仅 demo、无真实支付、无并发压测、库存无预占 → 诚实标注 UNKNOWN，比吹嘘更能建立信任。
 
 ---
@@ -198,12 +198,12 @@ APPROVE 必须在**一个事务内**完成四件事：
 **Phase 6 — 文档与演练**
 - README、design-note（ADR）、示例请求、限制声明、AI 辅助声明；演示全流程演练 ≥1 次；按第四节问题清单出声自测。
 
-**Phase 7 — 面试表达准备**
+**Phase 7 — 讲解准备**
 - 一页纸术语卡、一页纸五段式取舍清单、状态机/模块图各一张；英文关键词过一遍；用计时器练「先结论后论证」。
 
 ---
 
-## 八、技术选型倾向与代价（面试可直接引用）
+## 八、技术选型倾向与代价（讨论中可直接引用）
 - **Java/Spring Boot**（生态与事务/@Transactional 成熟度易讲清）vs **Kotlin/http4k**（简洁、冷启动快）——选熟悉的一个，理由落在「能在限定时间内把正确性讲透」。
 - **H2（Postgres 模式）或 Postgres + Testcontainers**：前者零依赖易 demo，后者更贴近生产；代价是 demo 依赖 Docker。
 - **悲观锁 `FOR UPDATE` + 条件更新 + DB CHECK**：本 case 并发量小，正确性优先，牺牲高并发送吐。
@@ -217,7 +217,7 @@ APPROVE 必须在**一个事务内**完成四件事：
 
 ---
 
-## 十、面试回答模板（可直接套用）
+## 十、回答模板（可直接套用）
 > 「**结论**：我选 X。**约束**是 A、B。**可选方案**有 X/Y/Z。**我选 X 因为**……**代价是**……**为控制代价我做了**……**验证方式是**……（对应哪条测试）。」
 
 示例（扣库时机）：
@@ -225,4 +225,4 @@ APPROVE 必须在**一个事务内**完成四件事：
 
 ---
 
-*准备顺序建议：先把 Phase 0/1 的无代码工件做完并演练启动，再进入实现；面试表达准备（第六、十节）与技术实现同步推进，避免「能做但讲不清」。*
+*准备顺序建议：先把 Phase 0/1 的无代码工件做完并演练启动，再进入实现；讲解准备（第六、十节）与技术实现同步推进，避免「能做但讲不清」。*

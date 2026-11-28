@@ -1,7 +1,7 @@
 package com.springer.coffee.common.error;
 
 /**
- * Stable machine-readable error codes registered in phase0/01-contract-matrix.md.
+ * Stable machine-readable error codes registered in docs/phase0/01-contract-matrix.md.
  * Code strings and status numbers are part of the public API contract.
  *
  * <p>Deliberately free of Spring types: the shared kernel must not depend on the web layer.

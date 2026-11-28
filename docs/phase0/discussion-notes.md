@@ -1,15 +1,15 @@
-# Interview preparation — Senior Backend
+# Discussion notes — Senior Backend
 
 This document turns the implementation into material for the 60-minute discussion. It is
-written in English because the discussion is likely to be conducted in English. It directly
-targets the four observations from the reference feedback:
+written in English because the discussion is likely to be conducted in English. It is organised
+around the four things a reviewer tends to check first:
 
-| Feedback | Countermeasure in this repository |
+| What a reviewer checks first | Where this repository answers it |
 |---|---|
-| Demo failed to start for lack of configuration | `StartupGuard`, `AppStartupProperties`, packaged-jar single command, pre-flight in `demo-guide.md` |
-| Familiar with the code; added a Tracking ID showed engineering sense | `X-Request-Id` filter + MDC + idempotency record, with a precise distinction from `Idempotency-Key` |
-| Vague on fundamentals and responsibility boundaries; shallow trade-off discussion | `design-note.md` §2–§5, this document's term cards and five-part answers |
-| Weak communication; answers not well organised | The five-part template below; one diagram per complex topic; rehearsed demo script |
+| Does it start at all, without hand-holding? | `StartupGuard`, `AppStartupProperties`, packaged-jar single command, pre-flight in `demo-guide.md` |
+| Is there engineering beyond the happy path? | `X-Request-Id` filter + MDC + idempotency record, with a precise distinction from `Idempotency-Key` |
+| Is the boundary of each responsibility clear, and are trade-offs owned? | `design-note.md` §2–§5, this document's term cards and five-part answers |
+| Can the reasoning be followed out loud? | The five-part template below; one diagram per complex topic; the demo script |
 
 ## 1. Answer template — use it for every design question
 
@@ -41,7 +41,7 @@ Example (where to deduct stock):
 | Price snapshot | Values copied into `order_line` at creation; reads never join live prices | A changed catalogue does not mutate old orders |
 | Modular monolith | One deployable, one DB, strict downward module dependencies | Not a distributed system; no service boundary crossing |
 
-## 3. Predicted deep questions and answer skeletons
+## 3. Likely deep questions and worked answers
 
 ### Q1. Walk me through APPROVE and why it cannot double-decrement.
 Four independent guards (see `design-note.md` §4): state-machine decision, row locks on order and

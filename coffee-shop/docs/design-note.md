@@ -2,7 +2,7 @@
 
 This note explains the decisions behind the implementation. Every decision is stated as
 **context → options → choice → cost → validation**, which is also the format used in the
-live discussion. Source-of-truth contracts are in `../../phase0/`.
+live discussion. Source-of-truth contracts are in `docs/phase0/`.
 
 ## 1. Scope and priorities
 
@@ -142,7 +142,7 @@ range, and the canonicalizer enforces semantic equality.
 
 There is no separate hash whitelist: the DTO's declared fields *are* the whitelist, because
 undeclared fields never survive binding. This replaces the earlier `CanonicalizationSchema`
-plus its warning log; phase0/05 step 5 (undeclared fields excluded) still holds, only the
+plus its warning log; docs/phase0/05 step 5 (undeclared fields excluded) still holds, only the
 mechanism moved from an explicit path list to the generated model.
 The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
 it contains only generated models, no web adapter.
@@ -241,7 +241,8 @@ rather than double-discounting a unit.
 
 ## 7. Fail-fast startup and observability
 
-The reference feedback highlighted a demo that failed to start due to missing configuration.
+A demo that cannot start is a demo that cannot be reviewed, so a missing or malformed
+configuration value must fail at boot with a precise message rather than at the first request.
 Two mechanisms address this:
 
 1. `AppStartupProperties` validates currency, owner username and PBKDF2 verifier shape at
@@ -290,7 +291,7 @@ summary without adding business meaning.
 
 Business failures never become 500: validation → 400, semantic item errors → 422, not found →
 404, state/stock/key conflicts → 409, owner auth → 401 with `WWW-Authenticate`. Codes are stable
-strings registered in `phase0/01-contract-matrix.md`, implemented as
+strings registered in `docs/phase0/01-contract-matrix.md`, implemented as
 `common.error.ApiErrorCode`, and asserted in the API tests.
 
 The catch-all handler is the last line of defence, not a blanket 500: rejections Spring raises

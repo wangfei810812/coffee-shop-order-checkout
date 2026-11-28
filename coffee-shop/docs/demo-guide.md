@@ -2,7 +2,7 @@
 
 Purpose: a 5-minute reviewer demo that never fails for lack of configuration.
 
-## Pre-flight (do this once, before the interview)
+## Pre-flight (do this once, before the demo)
 
 ```bash
 cd coffee-shop

@@ -24,7 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Phase 5: executes the 11 oracles from phase0/07-oracle.md against a REAL HTTP server
+ * Phase 5: executes the 11 oracles from docs/phase0/07-oracle.md against a REAL HTTP server
  * (random port) and verifies the persisted state through a separate JdbcTemplate path.
  *
  * <p>This is the "independent regression" layer: HTTP responses alone cannot prove
@@ -224,7 +224,7 @@ class Phase5OracleE2ETest {
                 "SELECT quantity FROM order_line WHERE item_id='cappuccino'", Integer.class)).isEqualTo(2);
     }
 
-    // phase0/05 step 5: undeclared fields are not part of semantic identity. Binding drops
+    // docs/phase0/05 step 5: undeclared fields are not part of semantic identity. Binding drops
     // them, so the DTO projection (the hash input) never contains them.
     @Test
     void undeclaredFieldsDoNotChangeIdempotencyIdentity() throws Exception {

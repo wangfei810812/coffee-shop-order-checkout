@@ -34,7 +34,7 @@ Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 
 SMOKE OK
 ```
 
-## 3. Oracle register (phase0/07-oracle.md)
+## 3. Oracle register (docs/phase0/07-oracle.md)
 
 | Oracle | Covered by | Result |
 |---|---|---|
@@ -76,7 +76,7 @@ SMOKE OK
 
 - Real PostgreSQL **via Testcontainers**: still self-skipped locally because Testcontainers' own Docker detection does not see the Desktop engine, even though the CLI and Compose work. The test compiles; run `mvn verify` on a machine where Testcontainers detects Docker to execute it. A real PostgreSQL 15.20 engine was nevertheless verified directly (§7).
 - Full OpenAPI schema validation (e.g. strict `additionalProperties: false` checks): only the `ApiError` shape is asserted; the rest is covered by field-level JSONPath assertions against the contract's required fields.
-- Isolation-level tuning under sustained load, multi-instance clock skew, real async payment provider callbacks: out of scope, see `../phase0/07-oracle.md`.
+- Isolation-level tuning under sustained load, multi-instance clock skew, real async payment provider callbacks: out of scope, see `docs/phase0/07-oracle.md`.
 
 ## 7. Real PostgreSQL verification (2026-11-27)
 
@@ -223,7 +223,7 @@ the contract's `OrderLine.name` and no longer emits either extra field.
 
 ## 14. Schema whitelist for semantic idempotency (2026-11-28, superseded by §17)
 
-phase0/05 step 5 requires undeclared fields to be excluded from the idempotency hash.
+docs/phase0/05 step 5 requires undeclared fields to be excluded from the idempotency hash.
 `CanonicalizationSchema` declares per-endpoint dot-separated paths; `PayloadCanonicalizer`
 prunes anything outside them (logging `canonicalization_unknown_field_ignored`) before NFC
 normalization, key sorting, cart-line sorting and hashing. `CREATE` keeps `customerName`,
@@ -317,7 +317,7 @@ are fixed and now guarded by tests.
 |---|---|---|
 | `415` reported as `500` | `POST /api/v1/orders` with `Content-Type: text/plain` → `500 INTERNAL_ERROR` plus an `api_unexpected_error` ERROR line with a stack trace. The catch-all `Exception` handler outranks `DefaultHandlerExceptionResolver`, so `HttpMediaTypeNotSupportedException` never reached it | `ApiExceptionHandler.handleUnexpected` first resolves `ErrorResponse`: a 4xx keeps its own status, logs `api_framework_rejected` at INFO, and reuses `VALIDATION_ERROR` because phase0 defines no dedicated 415/405 code. Only non-`ErrorResponse` faults still log a stack trace at 500 |
 | `405` reported as `500` | `PUT /api/v1/orders` → 500, same cause | same branch; `Phase4ApiTest.unsupportedMethodIsNotReportedAs500` |
-| key-length bound unverified | phase0/01 line 56 requires 400 for an out-of-range key; `validateKey` only had hand testing | `Phase4ApiTest.idempotencyKeyLengthBoundsAreEnforced`: 7 chars → 400, 129 chars → 400, exactly 8 → 201, and zero orders written |
+| key-length bound unverified | docs/phase0/01 line 56 requires 400 for an out-of-range key; `validateKey` only had hand testing | `Phase4ApiTest.idempotencyKeyLengthBoundsAreEnforced`: 7 chars → 400, 129 chars → 400, exactly 8 → 201, and zero orders written |
 | `null` body on the byte-array path | JSON literal `null` binds to a null DTO, then `Validator.validate(null)` throws `IllegalArgumentException` instead of a validation error; `CreateOrderService.bind` already guarded this, `PaymentService` did not | explicit null guard returning `VALIDATION_ERROR` in `PaymentService.bindRequest` |
 
 Coverage gaps closed in the same pass:
@@ -574,9 +574,9 @@ from their own write-ups.
 
 | Requirement | Source | Status |
 |---|---|---|
-| modular monolith, dependencies point downward only | phase0/06 F-12, ADR-005 | unchanged — both refactors sit inside the `app` module; the Maven graph and the module diagrams in README/design-note still hold |
-| six endpoints, contract status codes, one error envelope | phase0/01 | unchanged — 24 API tests plus both demo smokes |
-| idempotency identity over the validated payload | phase0/05 | unchanged — §17 and §21 |
+| modular monolith, dependencies point downward only | docs/phase0/06 F-12, ADR-005 | unchanged — both refactors sit inside the `app` module; the Maven graph and the module diagrams in README/design-note still hold |
+| six endpoints, contract status codes, one error envelope | docs/phase0/01 | unchanged — 24 API tests plus both demo smokes |
+| idempotency identity over the validated payload | docs/phase0/05 | unchanged — §17 and §21 |
 | a specific package layout | — | phase0 never prescribes one, so §23 is a judgement call, not a requirement being met |
 
 Two statements in §23 were wrong and are corrected in place:

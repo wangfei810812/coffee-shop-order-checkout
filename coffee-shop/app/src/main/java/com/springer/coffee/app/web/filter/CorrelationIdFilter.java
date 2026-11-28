@@ -22,8 +22,8 @@ import java.util.regex.Pattern;
  * response header, and (via the application services) into the idempotency record.
  *
  * <p>The correlation id is intentionally distinct from the business Idempotency-Key:
- * one changes per HTTP request, the other survives retries. That distinction is
- * part of the engineering-quality signal in the interview feedback.
+ * one changes per HTTP request, the other survives retries. Conflating them is a common
+ * source of "retry produced a duplicate order" incidents.
  *
  * <p>Incoming ids are validated before they reach logs: a caller-supplied CRLF or control
  * character would otherwise corrupt both the console and the rolling file appender.

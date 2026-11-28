@@ -191,10 +191,9 @@ TCP server on port 9092 is therefore not started in this container.
 
 ---
 
-## 8. Why this matters for the interview
+## 8. Why this matters during a live demo
 
-Being able to answer "a request failed — walk me through your diagnosis" is part of the
-engineering signal:
+Walking from a failed request to its log lines should take seconds, not a grep expedition:
 
 1. Get the request id from the response header or the demo activity panel.
 2. `docker logs --tail 500 <container> | Select-String "<requestId>"` to see the full path.

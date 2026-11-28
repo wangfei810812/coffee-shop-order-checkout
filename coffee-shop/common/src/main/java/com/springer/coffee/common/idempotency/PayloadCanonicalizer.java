@@ -16,7 +16,7 @@ import java.util.Iterator;
 import java.util.List;
 
 /**
- * Semantic canonicalization of a request payload, per phase0/05-idempotency-canonicalization.md.
+ * Semantic canonicalization of a request payload, per docs/phase0/05-idempotency-canonicalization.md.
  *
  * <p>The input is the validated request DTO projected to a {@code JsonNode}, not the raw
  * request bytes: binding plus Bean Validation already guarantee the shape, so the DTO is the

@@ -90,7 +90,7 @@ vs quantity=3 → hash 不同 → 409 IDEMPOTENCY_KEY_REUSED
 
 ---
 
-## 5. 与 Tracking ID / 可观测性的关系（回应面试反馈）
+## 5. 与 Tracking ID / 可观测性的关系（可观测性衔接）
 
 - `request_id`（correlation id）**每次 HTTP 请求都不同**，用于串联日志；`idem_key` 是**业务重试标识**，同 retries 保持不变。
 - 二者职责不同，不可混用：

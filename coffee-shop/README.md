@@ -4,7 +4,7 @@ Senior backend take-home: a **modular monolith** implementing the Order and Chec
 Java 17 · Spring Boot 3.2.2 · PostgreSQL 15 (production target) · H2 PostgreSQL-mode (local verification) · Flyway · Maven multi-module.
 
 > Scope is deliberately narrow: correctness, persistence, API compatibility, tests and reproducible startup
-> are prioritised over feature breadth. See `../phase0/INDEX.md` for the contract-first work that preceded code.
+> are prioritised over feature breadth. See `docs/phase0/INDEX.md` for the contract-first work that preceded code.
 
 ## Module map (ADR-005)
 
@@ -215,22 +215,22 @@ time | level | requestId | orderId | idemScope | idemKey | logger | message | st
 - [API usage guide](docs/api-usage.md) — sample requests and the error-code register
 - [Demo guide](docs/demo-guide.md) — pre-flight, 5-minute script, deep-dive map
 - [Verification report](docs/verification-report.md) — commands, oracle register, test breakdown
-- [Interview preparation](docs/interview-prep.md) — term cards, predicted questions, answer skeletons
-- [ADRs](../phase0/adr/) — phase-0 decision records
-- [Contract and oracle](../phase0/INDEX.md) — the specification that preceded code
+- [Discussion notes](../docs/phase0/discussion-notes.md) — term cards and worked answer outlines
+- [ADRs](../docs/phase0/adr/) — phase-0 decision records
+- [Contract and oracle](../docs/phase0/INDEX.md) — the specification that preceded code
 
 ## Verification status
 
 | Phase | Status | Evidence |
 |---|---|---|
-| 0 — contract & oracle | DONE | `../phase0/` (17 docs) |
+| 0 — contract & oracle | DONE | `docs/phase0/` (17 design docs) |
 | 1 — reproducible skeleton | DONE | 8 smoke tests; fail-fast config; Flyway seed |
 | 2 — domain layer | DONE | 27 pure unit tests |
 | 3 — persistence & tx | DONE | 8 service/DB tests incl. last-item race |
 | 4 — API layer | DONE | 12 MockMvc tests; 6 endpoints |
 | 5 — end-to-end oracle | DONE | 12 real-HTTP oracle tests + live smoke |
 | 6 — docs & demo | DONE | English design note, API/demo guides, verification report |
-| 7 — interview prep | DONE | English term cards, 8 predicted deep questions, rehearsal checklist |
+| 7 — discussion notes | DONE | term cards and worked answer outlines in `docs/phase0/` |
 
 `mvn clean verify`: **92 tests, 0 failures, 0 errors, 1 skipped** (the Testcontainers test
 requires a Docker daemon). See `docs/verification-report.md` for the full run record.
