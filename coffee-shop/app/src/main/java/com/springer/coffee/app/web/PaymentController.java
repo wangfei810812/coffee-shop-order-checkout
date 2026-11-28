@@ -1,7 +1,5 @@
 package com.springer.coffee.app.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.springer.coffee.api.model.PaymentResult;
 import com.springer.coffee.common.error.ApiException;
 import com.springer.coffee.payment.service.PaymentService;
@@ -24,13 +22,11 @@ import java.util.UUID;
 public class PaymentController {
 
     private final PaymentService payService;
-    private final ObjectMapper mapper;
-    private final ApiDtoMapper dtoMapper;
+    private final ApiMapper mapper;
 
-    public PaymentController(PaymentService payService, ObjectMapper mapper, ApiDtoMapper dtoMapper) {
+    public PaymentController(PaymentService payService, ApiMapper mapper) {
         this.payService = payService;
         this.mapper = mapper;
-        this.dtoMapper = dtoMapper;
     }
 
     @PostMapping(value = "/{orderId}/payments/mock",
@@ -50,9 +46,8 @@ public class PaymentController {
         }
         byte[] raw = request.getInputStream().readAllBytes();
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
-        PaymentService.PayResult result =
-                payService.pay(id, raw, idemKey, requestId);
-        JsonNode body = mapper.readTree(result.resultJson());
-        return ResponseEntity.status(result.status()).body(dtoMapper.toPaymentResult(body));
+        PaymentService.PayResult result = payService.pay(id, raw, idemKey, requestId);
+        return ResponseEntity.status(result.status())
+                .body(mapper.toPaymentResult(result.outcome(), result.order()));
     }
 }

@@ -1,7 +1,5 @@
 package com.springer.coffee.app.web;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.springer.coffee.api.model.Order;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
@@ -29,15 +27,12 @@ public class OrderController {
 
     private final CreateOrderService createService;
     private final OrderRepository orders;
-    private final ObjectMapper mapper;
-    private final ApiDtoMapper dtoMapper;
+    private final ApiMapper mapper;
 
-    public OrderController(CreateOrderService createService, OrderRepository orders,
-                           ObjectMapper mapper, ApiDtoMapper dtoMapper) {
+    public OrderController(CreateOrderService createService, OrderRepository orders, ApiMapper mapper) {
         this.createService = createService;
         this.orders = orders;
         this.mapper = mapper;
-        this.dtoMapper = dtoMapper;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -50,8 +45,7 @@ public class OrderController {
         byte[] raw = request.getInputStream().readAllBytes();
         String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
         CreateOrderService.CreateResult result = createService.create(raw, idemKey, requestId);
-        JsonNode body = mapper.readTree(result.orderJson());
-        return ResponseEntity.status(HttpStatus.CREATED).body(dtoMapper.toOrder(body));
+        return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toOrder(result.order()));
     }
 
     @GetMapping(value = "/{orderId}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -60,7 +54,7 @@ public class OrderController {
         com.springer.coffee.orders.domain.Order order = orders.findById(id)
                 .orElseThrow(() -> new ApiException(
                         ApiErrorCode.ORDER_NOT_FOUND, "Order was not found: " + orderId));
-        return ResponseEntity.ok(dtoMapper.toOrder(mapper.valueToTree(order)));
+        return ResponseEntity.ok(mapper.toOrder(order));
     }
 
     private static UUID parseId(String raw) {

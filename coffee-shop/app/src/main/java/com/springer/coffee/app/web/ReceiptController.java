@@ -1,7 +1,5 @@
 package com.springer.coffee.app.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.springer.coffee.api.model.Receipt;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
@@ -22,13 +20,11 @@ import java.util.UUID;
 public class ReceiptController {
 
     private final OrderRepository orders;
-    private final ObjectMapper mapper;
-    private final ApiDtoMapper dtoMapper;
+    private final ApiMapper mapper;
 
-    public ReceiptController(OrderRepository orders, ObjectMapper mapper, ApiDtoMapper dtoMapper) {
+    public ReceiptController(OrderRepository orders, ApiMapper mapper) {
         this.orders = orders;
         this.mapper = mapper;
-        this.dtoMapper = dtoMapper;
     }
 
     @GetMapping(value = "/{orderId}/receipt", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -47,15 +43,6 @@ public class ReceiptController {
                     ApiErrorCode.ORDER_NOT_PAID,
                     "Receipt is available only after confirmed payment.");
         }
-        ObjectNode root = mapper.createObjectNode();
-        root.put("orderNumber", order.orderNumber());
-        root.put("customerName", order.customerName());
-        root.put("currency", order.currency());
-        root.put("subtotalMinor", order.subtotalMinor());
-        root.put("discountMinor", order.discountMinor());
-        root.put("totalMinor", order.totalMinor());
-        root.put("paidAt", order.paidAt().toString());
-        root.set("lines", mapper.valueToTree(order.lines()));
-        return ResponseEntity.ok(dtoMapper.toReceipt(root));
+        return ResponseEntity.ok(mapper.toReceipt(order));
     }
 }

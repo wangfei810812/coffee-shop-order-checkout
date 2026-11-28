@@ -32,7 +32,12 @@ import java.util.UUID;
 @Service
 public class CreateOrderService {
 
-    public record CreateResult(int status, String orderJson) {}
+    /**
+     * @param status    HTTP status for the response
+     * @param order     typed aggregate for web-layer DTO mapping (no JsonNode round-trip)
+     * @param orderJson verbatim response snapshot, retained for idempotency audit and byte-identical replay
+     */
+    public record CreateResult(int status, Order order, String orderJson) {}
 
     private static final Logger log = LoggerFactory.getLogger(CreateOrderService.class);
 
@@ -76,7 +81,7 @@ public class CreateOrderService {
             String replay = idempotency.replayOrThrow("CREATE", idemKey, hash);
             if (replay != null) {
                 log.info("create_idempotency_replay hash={}", hash);
-                return new CreateResult(201, replay);
+                return new CreateResult(201, readOrder(replay), replay);
             }
 
             try {
@@ -90,7 +95,7 @@ public class CreateOrderService {
                 log.info("order_created orderId={} orderNumber={} totalMinor={} lines={}",
                         created.order().id(), created.order().orderNumber(),
                         created.order().totalMinor(), created.order().lines().size());
-                return new CreateResult(201, created.json());
+                return new CreateResult(201, created.order(), created.json());
             } catch (DuplicateKeyException concurrentWinner) {
                 // Another request with the same key won the INSERT race. Re-read to decide
                 // between a legitimate replay and a payload conflict.
@@ -100,7 +105,7 @@ public class CreateOrderService {
                     throw concurrentWinner;
                 }
                 log.info("create_idempotency_race_replay hash={}", hash);
-                return new CreateResult(201, stored);
+                return new CreateResult(201, readOrder(stored), stored);
             }
         }
     }
@@ -190,6 +195,15 @@ public class CreateOrderService {
             return mapper.writeValueAsString(order);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize order", e);
+        }
+    }
+
+    /** Rebuild the typed aggregate from a stored snapshot so replay takes the same DTO path. */
+    private Order readOrder(String snapshot) {
+        try {
+            return mapper.readValue(snapshot, Order.class);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Cannot read stored order snapshot", e);
         }
     }
 

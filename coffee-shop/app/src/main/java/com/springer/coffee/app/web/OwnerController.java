@@ -1,8 +1,5 @@
 package com.springer.coffee.app.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.springer.coffee.api.model.PaidOrdersResponse;
 import com.springer.coffee.common.error.ApiErrorCode;
 import com.springer.coffee.common.error.ApiException;
@@ -20,13 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class OwnerController {
 
     private final OrderRepository orders;
-    private final ObjectMapper mapper;
-    private final ApiDtoMapper dtoMapper;
+    private final ApiMapper mapper;
 
-    public OwnerController(OrderRepository orders, ObjectMapper mapper, ApiDtoMapper dtoMapper) {
+    public OwnerController(OrderRepository orders, ApiMapper mapper) {
         this.orders = orders;
         this.mapper = mapper;
-        this.dtoMapper = dtoMapper;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -35,9 +30,7 @@ public class OwnerController {
         if (!"PAID".equals(status)) {
             throw ApiException.validation("Only status=PAID is supported in this slice");
         }
-        ObjectNode root = mapper.createObjectNode();
-        ArrayNode array = root.putArray("orders");
-        orders.findPaidQueue().forEach(order -> array.add(mapper.valueToTree(order)));
-        return ResponseEntity.ok(dtoMapper.toPaidOrders(root));
+        return ResponseEntity.ok(mapper.toPaidOrders(
+                new ApiMapper.PaidOrdersView(orders.findPaidQueue())));
     }
 }

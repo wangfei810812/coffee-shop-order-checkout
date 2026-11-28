@@ -36,7 +36,13 @@ import java.util.UUID;
 @Service
 public class PaymentService {
 
-    public record PayResult(int status, String resultJson) {}
+    /**
+     * @param status     HTTP status for the response
+     * @param outcome    wire outcome ("APPROVED"/"DECLINED") for the typed result DTO
+     * @param order      typed aggregate for web-layer DTO mapping (no JsonNode round-trip)
+     * @param resultJson verbatim response snapshot, retained for idempotency audit and byte-identical replay
+     */
+    public record PayResult(int status, String outcome, Order order, String resultJson) {}
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
@@ -74,7 +80,7 @@ public class PaymentService {
             String replay = idempotency.replayOrThrow("PAY", idemKey, hash);
             if (replay != null) {
                 log.info("payment_idempotency_replay hash={}", hash);
-                return new PayResult(200, replay);
+                return typedResult(200, replay);
             }
 
             try {
@@ -90,7 +96,7 @@ public class PaymentService {
                     log.info("payment_noop_after_paid orderId={} outcome={} version={}",
                             orderId, result.outcomeText(), result.order().version());
                 }
-                return new PayResult(200, result.json());
+                return new PayResult(200, result.outcomeText(), result.order(), result.json());
             } catch (DuplicateKeyException concurrentWinner) {
                 String stored = idempotency.replayOrThrow("PAY", idemKey, hash);
                 if (stored == null) {
@@ -98,7 +104,7 @@ public class PaymentService {
                     throw concurrentWinner;
                 }
                 log.info("payment_idempotency_race_replay hash={}", hash);
-                return new PayResult(200, stored);
+                return typedResult(200, stored);
             }
         }
     }
@@ -168,6 +174,18 @@ public class PaymentService {
             return mapper.writeValueAsString(root);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize payment result", e);
+        }
+    }
+
+    /** Rebuild typed values from a stored snapshot so replay takes the same DTO path. */
+    private PayResult typedResult(int status, String snapshot) {
+        try {
+            var root = mapper.readTree(snapshot);
+            String outcome = root.get("outcome").asText();
+            Order order = mapper.treeToValue(root.get("order"), Order.class);
+            return new PayResult(status, outcome, order, snapshot);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Cannot read stored payment snapshot", e);
         }
     }
 
