@@ -241,7 +241,7 @@ rather than double-discounting a unit.
 
 ## 7. Fail-fast startup and observability
 
-A demo that cannot start is a demo that cannot be reviewed, so a missing or malformed
+A demo that cannot start is not a working demo, so a missing or malformed
 configuration value must fail at boot with a precise message rather than at the first request.
 Two mechanisms address this:
 

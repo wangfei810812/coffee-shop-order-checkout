@@ -1,6 +1,6 @@
 # Demo guide
 
-Purpose: a 5-minute reviewer demo that never fails for lack of configuration.
+Purpose: a 5-minute demo that never fails for lack of configuration.
 
 ## Pre-flight (do this once, before the demo)
 

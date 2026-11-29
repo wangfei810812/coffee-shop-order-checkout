@@ -421,9 +421,8 @@ failed if one controller had drifted to a 500 or a different code:
 
 ## 21. Semantic-equivalence coverage for idempotent replay (2026-11-28)
 
-Review question: "same Idempotency-Key, semantically equal payload, different request order — is
-that actually covered?" It was, at two levels, but the matrix was implicit and one dimension was
-unpinned. Making it explicit:
+The claim "same Idempotency-Key, semantically equal payload, different request order" holds at
+two levels. The matrix was implicit and one dimension was unpinned; making it explicit:
 
 | Dimension of "same payload, different bytes" | Level | Test |
 |---|---|---|
@@ -473,8 +472,8 @@ same `payloadCanonicalizer.hash(objectMapper.valueToTree(dto))`.
 
 ## 22. Removing the `OrderIds` helper instead of naming it (2026-11-28)
 
-Review comment: `com.springer.coffee.app.web.OrderIds` is a helper class — the name is off and the
-location is wrong. Both observations point at the same conclusion: the class should not exist.
+The `com.springer.coffee.app.web.OrderIds` helper had two problems: an imprecise name and an
+awkward location. Both point at the same conclusion: the class should not exist.
 
 Why the name could not be fixed by renaming. `OrderIds` is the classic static-utility shape — plural
 noun, private constructor, one static method — so the name describes neither a collaborator nor a

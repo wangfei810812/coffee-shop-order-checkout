@@ -168,7 +168,7 @@ docker info         # must exit 0
 
 - If `docker version` shows a server, re-run `docker compose up --build`.
 - If the server is missing/500 and WSL is blocked by host security policy, use the verified
-  `local` profile instead — no Docker required. State this limitation openly during review.
+  `local` profile instead — no Docker required. Record this limitation in the run notes.
 - Do not try to "fix" it by editing `docker-compose.yml` or downgrading the API version;
   neither affects the dead engine.
 

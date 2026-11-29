@@ -1,7 +1,7 @@
 # Coffee Shop — Customer Demo
 
 A small, dependency-free demo project that simulates a customer ordering coffee. It is meant for
-live interviews: the browser UI exercises **all customer-facing endpoints** of the
+live demonstrations: the browser UI exercises **all customer-facing endpoints** of the
 `../coffee-shop` backend and shows every API call with its `X-Request-Id`.
 
 The owner paid-queue endpoint is intentionally **not** included — this project stays in the
@@ -90,11 +90,11 @@ $env:DEMO_PORT = "3001"
 npm start
 ```
 
-## Five-minute interviewer script
+## Five-minute walkthrough
 
-1. **Load the menu.** Point out the active Cappuccino + Croissant offer and that stock is live.
+1. **Load the menu.** The active Cappuccino + Croissant offer and the live stock are visible.
 2. **Build the basket.** Set name `Alex`, add 2 Cappuccino and 1 Croissant. The estimate shows
-   `1150` total with `100` discount, but say explicitly that the server is authoritative.
+   `1150` total with `100` discount; the estimate is advisory and the server is authoritative.
 3. **Place the order.** Observe `201`, `PENDING_PAYMENT`, frozen line prices and the generated
    CREATE key.
 4. **Replay the same key.** The response is byte-identical and no second order is created.

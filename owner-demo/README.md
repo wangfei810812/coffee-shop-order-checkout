@@ -1,7 +1,7 @@
 # Coffee Shop — Owner Console Demo
 
 A dependency-free demo project for the owner side of the `../coffee-shop` case study. It gives an
-interviewer a visible console for catalogue/inventory operations and order queries, while keeping
+a visible console for catalogue/inventory operations and order queries, while keeping
 the assessment boundary honest about what the real backend does and does not implement.
 
 ## What is real and what is simulated
@@ -22,8 +22,8 @@ the assessment boundary honest about what the real backend does and does not imp
 
 The reference backend only exposes `GET /api/v1/owner/orders` for the owner role. It has no
 catalogue write endpoint and no order-search endpoint. This project therefore keeps those flows in
-a clearly labelled in-process overlay. **Nothing here writes to the coffee-shop database.** If the
-interviewer asks for persistence, the honest next step is to add owner endpoints to the backend.
+a clearly labelled in-process overlay. **Nothing here writes to the coffee-shop database.** If
+persistence is required, the next step is to add owner endpoints to the backend.
 
 ## Architecture
 
@@ -104,13 +104,13 @@ npm start
 The demo owner credentials match the backend seed and are for local demonstration only. The UI
 pre-fills them; never reuse them outside this project.
 
-## Five-minute interviewer script
+## Five-minute walkthrough
 
 1. **Connect.** Press *Connect*. The *Backend* card should say `reachable` and *Catalog source*
-   should say `upstream`. Point out that the catalog snapshot came from the real menu endpoint.
+   should say `upstream`. The catalog snapshot comes from the real menu endpoint.
 2. **Change a price and stock.** Set Cappuccino price to `555` and stock to `7`, press *Save*.
    Show the `PATCH /api/owner/catalog/cappuccino` row in the activity panel and the version
-   increment. Say explicitly: this is a local overlay until owner write endpoints exist.
+   increment. This is a local overlay until owner write endpoints exist.
 3. **Restock.** Press `+5` on Croissant. Show the `stock_adjusted` event and the new stock value.
 4. **Simulate an order.** Open *Simulate a new order*, set Cappuccino `1` and Croissant `1`, submit.
    The total should equal the active bundle price because pricing uses the edited overlay.
