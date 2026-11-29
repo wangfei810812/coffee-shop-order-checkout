@@ -58,7 +58,7 @@ invalidates the Java build.
 
 ```bash
 cd coffee-shop
-mvn clean verify                      # 92 tests; the one Testcontainers test skips without Docker
+mvn clean verify                      # 93 tests; the one Testcontainers test skips without Docker
 mvn -q -DskipTests install
 java -jar app/target/app-1.0.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
@@ -103,7 +103,7 @@ cd owner-demo    && npm start         # http://localhost:3001
 
 ## Test evidence
 
-`mvn clean verify` — **92 tests, 0 failures, 0 errors, 1 skipped** (Testcontainers, needs a Docker
+`mvn clean verify` — **93 tests, 0 failures, 0 errors, 1 skipped** (Testcontainers, needs a Docker
 daemon). The suite spans pure-domain unit tests, service and persistence tests against a real
 database (including the last-item race), MockMvc API tests for every status code in the contract,
 and real-HTTP end-to-end tests that execute the eleven expected results one by one. Both demos ship

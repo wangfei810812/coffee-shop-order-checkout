@@ -115,7 +115,7 @@ bodies are never logged, so debugging cannot become a data leak.
 
 ## 5. Verification checklist
 
-- [ ] `mvn clean verify` from a clean checkout: 92 tests, 1 skipped (Testcontainers).
+- [ ] `mvn clean verify` from a clean checkout: 93 tests, 1 skipped (Testcontainers).
 - [ ] Start the packaged jar with `--spring.profiles.active=local`; health UP in under 10s.
 - [ ] Run `scripts/smoke.sh`; final line `SMOKE OK`.
 - [ ] The five-part explanation for "where stock is deducted" is written down: §1 here, ADR-001.

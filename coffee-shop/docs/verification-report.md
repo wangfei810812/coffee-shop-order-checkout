@@ -3,7 +3,7 @@
 Generated during Phase 5. All commands run from `coffee-shop/`. Java 17 / Maven 3.9.9 / Windows 11.
 
 > Each numbered section records the figures observed at that time, so counts differ between
-> sections. The current state is the last section: **92 tests, 0 failures, 0 errors, 1 skipped**.
+> sections. The current state is the last section: **93 tests, 0 failures, 0 errors, 1 skipped**.
 
 ## 1. Command results
 
@@ -608,8 +608,32 @@ those two cases red — both 500, because the value is absent when the controlle
 
 | Check | Result |
 |---|---|
-| `mvn -q clean verify` | EXIT 0 — **92 tests, 0 failures, 0 errors, 1 skipped** |
+| `mvn -q clean verify` | EXIT 0 — **93 tests, 0 failures, 0 errors, 1 skipped** |
 | `Phase4ApiTest` | 22 → 24 |
 | customer-demo | 27/27 checks, 5 endpoints, 2 rounds |
 | owner-demo | 42/42 checks, 9 simulated endpoints, 2 real proxies |
 | Docs | §23 corrected in place, counts raised to 92, no stale package path outside the historical sections |
+
+## 25. Owner verifier: one source of truth (2026-11-30)
+
+`OwnerBasicAuthFilter` authenticates through `OwnerAuthenticator`, which is constructed from
+`coffee.owner-username` and `coffee.owner-password-verifier` in `DomainBeansConfig`; no request
+reads `owner_account`. The seeded row carried the same PBKDF2 verifier, but nothing compared the
+two. Overriding `COFFEE_OWNER_VERIFIER` changed the credential that actually worked while the
+database kept describing the old one, and `StartupGuard` still passed because it only checked the
+row's existence and its hash prefix.
+
+`StartupGuard` now reads `password_hash` for the configured username and requires it to equal the
+configured verifier. A mismatch aborts startup with a precise message. The configuration is the
+single source of truth; the seeded row is a schema artefact that must agree with it.
+
+`Phase1StartupSmokeTest.configuredVerifierMustMatchTheSeededOwnerAccount` constructs the guard with
+a drifted verifier against the real H2 database and asserts the failure. Mutation check: making the
+comparison constant-false turns that case red (1 failure), and restoring it turns it green. The
+case pins the guard rather than merely describing it.
+
+| Check | Result |
+|---|---|
+| `mvn -q clean verify` | EXIT 0 — **93 tests, 0 failures, 0 errors, 1 skipped** |
+| `Phase1StartupSmokeTest` | 8 → 9 tests |
+| Docs | counts raised to 93, no stale 92 references |

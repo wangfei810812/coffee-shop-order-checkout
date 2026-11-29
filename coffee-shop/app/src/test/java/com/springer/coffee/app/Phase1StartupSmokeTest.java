@@ -1,6 +1,7 @@
 package com.springer.coffee.app;
 
 import com.springer.coffee.app.config.AppStartupProperties;
+import com.springer.coffee.app.config.StartupGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Phase 1 verification: context boots, Flyway applied the schema, seed is correct,
@@ -61,6 +63,22 @@ class Phase1StartupSmokeTest {
                 "SELECT COUNT(*) FROM owner_account WHERE password_hash NOT LIKE 'pbkdf2_sha256$%'",
                 Integer.class);
         assertThat(plaintext).isZero();
+    }
+
+    @Test
+    void configuredVerifierMustMatchTheSeededOwnerAccount() {
+        // The filter authenticates with the configured verifier, not with the database row.
+        // Drifting the two apart must abort startup instead of leaving a misleading seed.
+        AppStartupProperties drifted = new AppStartupProperties();
+        drifted.setCurrency(appStartupProperties.getCurrency());
+        drifted.setOwnerUsername(appStartupProperties.getOwnerUsername());
+        drifted.setProfile(appStartupProperties.getProfile());
+        drifted.setOwnerPasswordVerifier(
+                "pbkdf2_sha256$120000$AAAAAAAAAAAAAAAAAAAAAA==$BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=");
+
+        assertThatThrownBy(() -> new StartupGuard(jdbcTemplate, drifted).run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("does not match the seeded owner_account row");
     }
 
     @Test

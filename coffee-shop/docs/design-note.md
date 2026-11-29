@@ -14,7 +14,7 @@ flowchart LR
     C[Contract first<br/>phase0 docs] --> D[Domain<br/>pure Java]
     D --> P[Persistence<br/>explicit SQL + tx]
     P --> A[HTTP adapters<br/>6 endpoints]
-    A --> V[Verification<br/>92 tests + demo smokes]
+    A --> V[Verification<br/>93 tests + demo smokes]
 ```
 
 Each phase was committed separately with its own verification evidence
@@ -147,7 +147,7 @@ mechanism moved from an explicit path list to the generated model.
 The `api` module is therefore a compile dependency of `orders` and `payment` as well as `app`;
 it contains only generated models, no web adapter.
 
-**Validation.** `mvn verify`: 92 tests, 0 failures, 0 errors, 1 Docker-only skip.
+**Validation.** `mvn verify`: 93 tests, 0 failures, 0 errors, 1 Docker-only skip.
 `ContractDtoCompatibilityTest` locks both aliases, `Instant.toString()` formatting on
 create/pay/receipt/owner responses and byte-identical idempotency replay; live HTTP checks
 confirmed byte-identical create and pay replays. Both demo clients were re-run unchanged:
@@ -247,12 +247,18 @@ Two mechanisms address this:
 
 1. `AppStartupProperties` validates currency, owner username and PBKDF2 verifier shape at
    context startup with precise messages.
-2. `StartupGuard` verifies seed counts, owner verifier format, absence of plaintext passwords
-   and sequence baseline, aborting startup on any mismatch.
+2. `StartupGuard` verifies seed counts, owner verifier format and its equality with the
+   seeded `owner_account` row, absence of plaintext passwords and sequence baseline,
+   aborting startup on any mismatch.
+
+The Basic-auth filter verifies against the configured verifier, never against the database
+row. The equality check makes the configuration the single source of truth: an environment
+override that leaves the seed describing a different credential fails the boot instead of
+silently drifting.
 
 `X-Request-Id` (or a generated UUID) is written to MDC, echoed in the response header, and
-stored in `idempotency_record.request_id`. It is deliberately distinct from the business
-`Idempotency-Key`; being able to explain that distinction is part of the engineering signal.
+stored in `idempotency_record.request_id`. It is deliberately distinct from the business `Idempotency-Key`: the correlation id changes
+per request while the idempotency key survives retries.
 No credentials or payment secrets are logged.
 
 ### 7.1 Logging design

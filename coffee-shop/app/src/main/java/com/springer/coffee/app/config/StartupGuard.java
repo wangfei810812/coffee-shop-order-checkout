@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
  * <p>Checks (all read-only):
  * <ol>
  *   <li>seed data is present (1 shop currency, 3 items, 1 active 1+1 offer);</li>
- *   <li>the seeded owner account matches the configured username and stores a verifier,
- *       never a plaintext password;</li>
+ *   <li>the seeded owner account matches the configured username and stores the same verifier
+ *       as the configuration, never a plaintext password;</li>
  *   <li>the order-number sequence is at or past the seed baseline (C-1001).</li>
  * </ol>
  * Failing any check aborts startup with a precise message. This is the second line of defence
@@ -60,6 +60,18 @@ public class StartupGuard implements ApplicationRunner {
         if (plaintextOwners == null || plaintextOwners > 0) {
             throw new IllegalStateException(
                     "StartupGuard: detected non-hashed owner password storage; refusing to start");
+        }
+
+        // The configured verifier is the one the filter actually uses; the seeded row must
+        // carry the same value. Otherwise an env override silently leaves the database
+        // describing credentials that no longer work.
+        String storedVerifier = jdbcTemplate.queryForObject(
+                "SELECT password_hash FROM owner_account WHERE username = ?",
+                String.class, appStartupProperties.getOwnerUsername());
+        if (!appStartupProperties.getOwnerPasswordVerifier().equals(storedVerifier)) {
+            throw new IllegalStateException(
+                    "StartupGuard: configured coffee.owner-password-verifier does not match "
+                            + "the seeded owner_account row");
         }
 
         log.info("StartupGuard OK: profile={}, currency={}, items={}, activeOffers={}, owner=***",
